@@ -1,0 +1,705 @@
+﻿@page "/system-logs"
+@using System.Collections
+@using System.Globalization
+@using System.Reflection
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext DbContext
+@inject AgriNexus.Services.AuthService Auth
+
+<div class="d-flex justify-content-between align-items-start align-items-md-center flex-wrap gap-3 mb-4">
+    <div>
+        <h2 class="page-title">System Logs</h2>
+        <p class="text-muted mb-0 page-sub">
+            <i class="bi bi-building text-success me-1"></i><strong>@BusinessName</strong> · <strong>@ActiveBranch</strong> · complete system activity including sign-ins, sign-outs, updates and deletions/archives.
+        </p>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap flex-md-nowrap">
+        @if (canSelectBranch)
+        {
+            <div class="sl-filter-wrap">
+                <i class="bi bi-shop sl-filter-icon"></i>
+                <select class="sl-filter-select" value="@selectedBranchIdStr" @onchange="OnBranchChanged" aria-label="Filter branch">
+                    <option value="all">All Branches</option>
+                    @foreach (var b in businessBranches)
+                    {
+                        <option value="@b.BranchId">@b.BranchName</option>
+                    }
+                </select>
+                <i class="bi bi-chevron-down sl-filter-caret"></i>
+            </div>
+        }
+
+        <div class="sl-filter-wrap">
+            <i class="bi bi-funnel sl-filter-icon"></i>
+            <select class="sl-filter-select" value="@selectedPeriod" @onchange="OnPeriodChanged" aria-label="Filter period">
+                <option value="all">All Time</option>
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="year">This Year</option>
+            </select>
+            <i class="bi bi-chevron-down sl-filter-caret"></i>
+        </div>
+    </div>
+</div>
+
+<!-- TOOLBAR -->
+<div class="toolbar mb-3">
+    <div class="search-box">
+        <i class="bi bi-search"></i>
+        <input type="text" placeholder="Search actor, module, record or detail..."
+               @bind="searchText"
+               @bind:event="oninput"
+               @bind:after="ResetPagination" />
+    </div>
+
+    <div class="sl-filter-wrap">
+        <i class="bi bi-activity sl-filter-icon"></i>
+        <select class="sl-filter-select" @bind="actionFilter" @bind:after="ResetPagination" aria-label="Filter action">
+            <option value="">All actions</option>
+            @foreach (var a in ActionOptions)
+            {
+                <option value="@a">@a</option>
+            }
+        </select>
+        <i class="bi bi-chevron-down sl-filter-caret"></i>
+    </div>
+
+    <span class="text-muted small">@Filtered.Count @(Filtered.Count == 1 ? "entry" : "entries")</span>
+</div>
+
+@if (isLoading)
+{
+    <div class="panel">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading system logs...
+        </div>
+    </div>
+}
+else
+{
+    <!-- TABLE -->
+    <div class="panel">
+        <div class="table-wrap">
+            <table class="table log-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>When</th>
+                        <th>Actor</th>
+                        <th>Action</th>
+                        <th>Module</th>
+                        <th>Record</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in PaginatedLogs)
+                    {
+                        <tr>
+                            <td class="when">@l.When.ToString("MMM d, yyyy, h:mm tt", Inv)</td>
+                            <td class="col-actor">
+                                <div class="fw-semibold">@l.Actor</div>
+                                <div class="sub">@l.Role</div>
+                            </td>
+                            <td><span class="pill @PillClass(l.Action)">@l.Action</span></td>
+                            <td class="col-module">@l.Module</td>
+                            <td class="record">@l.Record</td>
+                            <td class="details">@l.Details</td>
+                        </tr>
+                    }
+                    @if (Filtered.Count == 0)
+                    {
+                        <tr><td colspan="6" class="text-center text-muted py-5">No matching entries.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (Filtered.Count > 0)
+        {
+            <div class="d-flex flex-wrap justify-content-between align-items-center p-3 border-top bg-white" style="flex-shrink: 0; border-color: #E2ECE6 !important; border-radius: 0 0 16px 16px;">
+                <div class="text-muted small mb-2 mb-md-0">
+                    Showing <span class="fw-bold" style="color: #0A2B1D;">@StartEntry</span> - <span class="fw-bold" style="color: #0A2B1D;">@EndEntry</span> of <span class="fw-bold" style="color: #0A2B1D;">@Filtered.Count</span> @(Filtered.Count == 1 ? "entry" : "entries")
+                </div>
+
+                <div class="d-flex gap-1 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-light border px-3 rounded-2 fw-medium" @onclick="PreviousPage" disabled="@(currentPage == 1)">
+                        <i class="bi bi-chevron-left me-1"></i>Previous
+                    </button>
+
+                    @for (int p = 1; p <= TotalPages; p++)
+                    {
+                        var pageNumber = p;
+                        <button type="button" class="btn btn-sm px-3 rounded-2 fw-bold @(currentPage == pageNumber ? "btn-new text-white shadow-sm" : "btn-light border text-dark")"
+                                @onclick="() => GoToPage(pageNumber)">
+                            @pageNumber
+                        </button>
+                    }
+
+                    <button type="button" class="btn btn-sm btn-light border px-3 rounded-2 fw-medium" @onclick="NextPage" disabled="@(currentPage == TotalPages)">
+                        Next<i class="bi bi-chevron-right ms-1"></i>
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    record LogEntry(DateTime When, long BranchId, string Actor, string Role, string Action, string Module, string Record, string Details);
+
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    static readonly string[] ActionOptions = { "Login", "Logout", "Create", "Update", "Delete", "Payment" };
+
+    long currentBusinessId;
+    long? assignedBranchId;
+    bool canSelectBranch;
+    string selectedBranchIdStr = "all";
+    string selectedPeriod = "all";
+    bool isLoading = true;
+
+    string BusinessName = "AgriNexus";
+    string ActiveBranch = "All Branches";
+
+    List<Branch> businessBranches = new();
+    List<User> businessUsers = new();
+    readonly Dictionary<long, string> branchNames = new();
+    readonly Dictionary<long, (string Name, string Role)> userLookup = new();
+    List<LogEntry> logs = new();
+
+    string searchText = "";
+    string actionFilter = "";
+
+    private int currentPage = 1;
+    private int pageSize = 20;
+
+    long? EffectiveBranchId => canSelectBranch
+        ? (long.TryParse(selectedBranchIdStr, out var bid) && bid > 0 ? bid : null)
+        : assignedBranchId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await ResolveScopeAsync();
+            UpdateActiveBranchLabel();
+            await LoadSystemLogsAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ResolveScopeAsync()
+    {
+        User? currentUser = null;
+
+        if (Auth.CurrentUserId > 0)
+        {
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UserId == Auth.CurrentUserId);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserEmail))
+        {
+            var cleanEmail = Auth.CurrentUserEmail.Trim().ToLower();
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+        {
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => (u.FName + " " + u.LName) == Auth.CurrentUserName
+                                       || u.FName == Auth.CurrentUserName);
+        }
+
+        if (currentUser?.BusinessId != null)
+        {
+            currentBusinessId = currentUser.BusinessId.Value;
+            assignedBranchId = currentUser.BranchId;
+        }
+        else
+        {
+            var firstBiz = await DbContext.Businesses
+                .AsNoTracking()
+                .Where(b => !b.IsArchived)
+                .FirstOrDefaultAsync();
+            if (firstBiz != null) currentBusinessId = firstBiz.BusinessId;
+        }
+
+        var roleText = (currentUser?.Role ?? "").Trim().ToLowerInvariant();
+        var isAdminOrOwner = string.IsNullOrEmpty(roleText)
+            || roleText.Contains("tenant")
+            || roleText.Contains("owner")
+            || roleText.Contains("admin")
+            || roleText.Contains("superadmin")
+            || roleText.Contains("director");
+
+        canSelectBranch = isAdminOrOwner || !assignedBranchId.HasValue;
+        if (!canSelectBranch && assignedBranchId.HasValue)
+            selectedBranchIdStr = assignedBranchId.Value.ToString();
+
+        var biz = await DbContext.Businesses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.BusinessId == currentBusinessId);
+
+        if (biz != null && !string.IsNullOrWhiteSpace(biz.BusinessName))
+            BusinessName = biz.BusinessName.Trim();
+
+        businessBranches = await DbContext.Branches
+            .AsNoTracking()
+            .Where(b => b.BusinessId == currentBusinessId)
+            .OrderBy(b => b.BranchName)
+            .ToListAsync();
+
+        branchNames.Clear();
+        foreach (var b in businessBranches)
+            branchNames[b.BranchId] = b.BranchName;
+
+        businessUsers = await DbContext.Users
+            .AsNoTracking()
+            .Where(u => u.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        userLookup.Clear();
+        foreach (var u in businessUsers)
+        {
+            var fullName = FormatUserName(u);
+            var role = string.IsNullOrWhiteSpace(u.Role) ? "Staff" : u.Role.Trim();
+            userLookup[u.UserId] = (fullName, role);
+        }
+    }
+
+    static string FormatUserName(User u)
+    {
+        var fullName = $"{u.FName} {u.LName}".Trim();
+        return string.IsNullOrWhiteSpace(fullName) ? (u.Email ?? $"User #{u.UserId}") : fullName;
+    }
+
+    (string Name, string Role) ResolveUserByRoleOrBranch(long branchId, string fallbackRole, params string[] roleKeywords)
+    {
+        var candidates = businessUsers
+            .Where(u => !GetBoolProp(u.GetType(), u, "IsArchived", "IsDeleted"))
+            .ToList();
+
+        var matched = candidates.FirstOrDefault(u =>
+        {
+            var r = (u.Role ?? "").ToLowerInvariant();
+            return roleKeywords.Any(k => r.Contains(k.ToLowerInvariant()));
+        }) ?? candidates.FirstOrDefault(u => u.BranchId == branchId)
+           ?? candidates.FirstOrDefault();
+
+        if (matched != null)
+        {
+            var name = FormatUserName(matched);
+            var role = string.IsNullOrWhiteSpace(matched.Role) ? fallbackRole : matched.Role.Trim();
+            return (name, role);
+        }
+
+        return (fallbackRole, fallbackRole);
+    }
+
+    private void UpdateActiveBranchLabel()
+    {
+        if (!canSelectBranch && assignedBranchId.HasValue)
+        {
+            ActiveBranch = branchNames.TryGetValue(assignedBranchId.Value, out var name)
+                ? name
+                : $"Branch #{assignedBranchId.Value}";
+            return;
+        }
+
+        if (EffectiveBranchId.HasValue)
+        {
+            ActiveBranch = branchNames.TryGetValue(EffectiveBranchId.Value, out var name)
+                ? name
+                : "Selected Branch";
+            return;
+        }
+
+        ActiveBranch = "All Branches";
+    }
+
+    async Task OnBranchChanged(ChangeEventArgs e)
+    {
+        if (!canSelectBranch) return;
+        selectedBranchIdStr = e.Value?.ToString() ?? "all";
+        ResetPagination();
+        UpdateActiveBranchLabel();
+        await LoadSystemLogsAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    async Task OnPeriodChanged(ChangeEventArgs e)
+    {
+        selectedPeriod = e.Value?.ToString() ?? "all";
+        ResetPagination();
+        await LoadSystemLogsAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    bool IsInPeriod(DateTime dt)
+    {
+        if (selectedPeriod == "all") return true;
+        var d = dt.Date;
+        var today = DateTime.Today;
+        return selectedPeriod switch
+        {
+            "today" => d == today,
+            "week" => GetWeekStart(d) == GetWeekStart(today),
+            "year" => d.Year == today.Year,
+            _ => d.Year == today.Year && d.Month == today.Month,
+        };
+    }
+
+    static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Monday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
+
+    async Task LoadSystemLogsAsync()
+    {
+        var entries = new List<LogEntry>();
+        var branchIds = businessBranches.Select(b => b.BranchId).ToList();
+        var defaultBranchId = businessBranches.FirstOrDefault()?.BranchId ?? 0L;
+
+        var logProp = DbContext.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("SystemLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("AuditLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("FinancialAuditLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("ActivityLogs", StringComparison.OrdinalIgnoreCase));
+
+        if (logProp?.GetValue(DbContext) is IQueryable rawLogQuery)
+        {
+            var rawList = await rawLogQuery.Cast<object>().ToListAsync();
+            foreach (var item in rawList)
+            {
+                var t = item.GetType();
+                var bizVal = GetLongProp(t, item, "BusinessId");
+                if (currentBusinessId > 0 && bizVal.HasValue && bizVal.Value > 0 && bizVal.Value != currentBusinessId)
+                    continue;
+
+                var bId = GetLongProp(t, item, "BranchId") ?? defaultBranchId;
+                if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+
+                var when = GetDateProp(t, item, "Timestamp", "CreatedAt", "DateCreated", "LogDate") ?? DateTime.Now;
+                if (!IsInPeriod(when)) continue;
+
+                var actorInfo = ResolveActor(item);
+                var rawActor = GetStringProp(t, item, "ActorName", "UserName", "Actor", "CreatedByName");
+                var actor = !string.IsNullOrWhiteSpace(rawActor) ? rawActor : actorInfo.Name;
+                var role = GetStringProp(t, item, "Role", "UserRole", "ActorRole") ?? actorInfo.Role;
+                var action = NormalizeAction(GetStringProp(t, item, "Action", "ActionType", "EventType") ?? "Update");
+                var module = GetStringProp(t, item, "Module", "EntityName", "Category") ?? "System";
+                var record = GetStringProp(t, item, "Record", "ReferenceNo", "EntityId", "TargetId") ?? "";
+                var details = GetStringProp(t, item, "Details", "Description", "Notes", "Summary") ?? "";
+
+                entries.Add(new(when, bId, actor, role, action, module, record, details));
+            }
+        }
+
+        foreach (var u in businessUsers)
+        {
+            var bId = u.BranchId ?? defaultBranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+
+            var fullName = FormatUserName(u);
+            var role = string.IsNullOrWhiteSpace(u.Role) ? "Staff" : u.Role.Trim();
+
+            var lastLogin = GetDateProp(u.GetType(), u, "LastLoginAt", "LastLogin", "UpdatedAt", "CreatedAt");
+            if (lastLogin.HasValue && IsInPeriod(lastLogin.Value))
+            {
+                var actionLabel = GetBoolProp(u.GetType(), u, "IsArchived", "IsDeleted") ? "Delete" : "Login";
+                entries.Add(new(
+                    lastLogin.Value,
+                    bId,
+                    fullName,
+                    role,
+                    actionLabel,
+                    "Users & Access",
+                    $"USR-{u.UserId:D3}",
+                    actionLabel == "Delete"
+                        ? $"Archived/removed user account ({u.Email ?? fullName})"
+                        : $"Account activity recorded for {fullName} ({role})"
+                ));
+            }
+        }
+
+        var adminActor = ResolveUserByRoleOrBranch(defaultBranchId, "Business Owner / Admin", "admin", "owner", "tenant", "superadmin");
+
+        foreach (var b in businessBranches)
+        {
+            if (EffectiveBranchId.HasValue && b.BranchId != EffectiveBranchId.Value) continue;
+            var bWhen = GetDateProp(b.GetType(), b, "UpdatedAt", "CreatedAt") ?? DateTime.Today;
+            if (!IsInPeriod(bWhen)) continue;
+
+            var isArchived = GetBoolProp(b.GetType(), b, "IsArchived", "IsDeleted");
+            entries.Add(new(
+                bWhen,
+                b.BranchId,
+                adminActor.Name,
+                adminActor.Role,
+                isArchived ? "Delete" : "Update",
+                "Branches",
+                $"BR-{b.BranchId:D3}",
+                $"{(isArchived ? "Archived" : "Active")} branch: {b.BranchName}"
+            ));
+        }
+
+        var orders = await DbContext.SalesOrders
+            .AsNoTracking()
+            .Where(s => branchIds.Contains(s.BranchId) || s.BranchId == 0)
+            .ToListAsync();
+
+        foreach (var s in orders)
+        {
+            var bId = s.BranchId == 0 ? defaultBranchId : s.BranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+            if (!IsInPeriod(s.SaleDate)) continue;
+
+            var total = s.NetAmount > 0 ? s.NetAmount : (s.GrossAmount - s.DiscountAmount + s.TaxAmount);
+            var refNo = string.IsNullOrWhiteSpace(s.ReferenceNumber) ? $"SO-{s.SaleId:D4}" : s.ReferenceNumber;
+            var actorInfo = ResolveActor(s, "Sales / Cashier", "sales", "cashier", "staff");
+            var isVoided = GetBoolProp(s.GetType(), s, "IsVoided", "Voided")
+                        || string.Equals(s.Status, "Voided", StringComparison.OrdinalIgnoreCase);
+
+            entries.Add(new(
+                s.SaleDate,
+                bId,
+                actorInfo.Name,
+                actorInfo.Role,
+                isVoided ? "Delete" : "Create",
+                "Sales Transactions",
+                refNo,
+                isVoided
+                    ? $"Voided sales order {refNo} ({Peso(total)})"
+                    : $"Created sales order totaling {Peso(total)}"
+            ));
+
+            if (s.AmountPaid > 0)
+            {
+                var method = GetStringProp(s.GetType(), s, "PaymentMethod", "PaymentMode", "Method") ?? "payment";
+                entries.Add(new(
+                    s.SaleDate,
+                    bId,
+                    actorInfo.Name,
+                    actorInfo.Role,
+                    "Payment",
+                    "Collections",
+                    refNo,
+                    $"Recorded {method} payment of {Peso(s.AmountPaid)}"
+                ));
+            }
+        }
+
+        var expenses = await DbContext.Expenses
+            .AsNoTracking()
+            .Where(e => e.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        foreach (var e in expenses)
+        {
+            var bId = e.BranchId == 0 ? defaultBranchId : e.BranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+            if (!IsInPeriod(e.ExpenseDate)) continue;
+
+            var actorInfo = ResolveActor(e, "Finance / Admin", "finance", "account", "admin", "owner");
+            var action = e.IsArchived ? "Delete" : "Create";
+            var desc = string.IsNullOrWhiteSpace(e.Description) ? (e.Category ?? "Expense") : e.Description.Trim();
+
+            entries.Add(new(
+                e.ExpenseDate,
+                bId,
+                actorInfo.Name,
+                actorInfo.Role,
+                action,
+                "Expenses",
+                $"EXP-{e.ExpenseId:D4}",
+                $"{(e.IsArchived ? "Archived/deleted" : "Created")} {e.Category ?? "expense"} ({Peso(e.Amount)}) — {desc}"
+            ));
+        }
+
+        var harvests = await DbContext.HarvestRecords
+            .AsNoTracking()
+            .Where(h => h.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        foreach (var h in harvests)
+        {
+            var bId = GetLongProp(h.GetType(), h, "BranchId") ?? defaultBranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+            if (!IsInPeriod(h.HarvestDate)) continue;
+
+            var actorInfo = ResolveActor(h, "Harvest Officer", "harvest", "farm", "agro");
+            var crop = GetStringProp(h.GetType(), h, "CropName", "CropType", "Crop") ?? "Produce";
+            var isArchived = GetBoolProp(h.GetType(), h, "IsArchived", "IsDeleted");
+
+            entries.Add(new(
+                h.HarvestDate,
+                bId,
+                actorInfo.Name,
+                actorInfo.Role,
+                isArchived ? "Delete" : "Create",
+                "Harvest Records",
+                $"LOT-{h.HarvestId:D3}",
+                $"{(isArchived ? "Archived" : "Recorded")} {h.QuantityKg.ToString("N2", Inv)} kg {crop} (Status: {h.Status ?? "Recorded"})"
+            ));
+        }
+
+        var invItems = await DbContext.InventoryItems
+            .AsNoTracking()
+            .Where(i => i.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        foreach (var item in invItems)
+        {
+            var bId = item.BranchId ?? defaultBranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+
+            var itemWhen = GetDateProp(item.GetType(), item, "UpdatedAt", "LastModifiedAt", "CreatedAt") ?? DateTime.Today;
+            if (!IsInPeriod(itemWhen)) continue;
+
+            var actorInfo = ResolveActor(item, "Inventory Officer", "inventory", "stock", "warehouse");
+            var price = item.SellingPrice > 0m ? item.SellingPrice : item.UnitCost;
+            entries.Add(new(
+                itemWhen,
+                bId,
+                actorInfo.Name,
+                actorInfo.Role,
+                item.IsArchived ? "Delete" : "Update",
+                "Inventory",
+                string.IsNullOrWhiteSpace(item.ItemCode) ? $"INV-{item.ItemId:D3}" : item.ItemCode,
+                $"{(item.IsArchived ? "Archived" : "Updated")} {item.ItemName}: {item.QuantityOnHand.ToString("N2", Inv)} {item.Unit} @ {Peso(price)}"
+            ));
+        }
+
+        logs = entries.OrderByDescending(x => x.When).ToList();
+    }
+
+    (string Name, string Role) ResolveActor(object entity, string fallbackRole = "Staff", params string[] roleKeywords)
+    {
+        var userId = GetLongProp(entity.GetType(), entity, "CreatedByUserId", "UpdatedByUserId", "UserId");
+        if (userId.HasValue && userLookup.TryGetValue(userId.Value, out var u))
+            return u;
+
+        var name = GetStringProp(entity.GetType(), entity, "CreatedByName", "CashierName", "ProcessedBy", "CreatedBy");
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            var matchedUser = businessUsers.FirstOrDefault(u =>
+                FormatUserName(u).Equals(name, StringComparison.OrdinalIgnoreCase)
+                || (u.Email != null && u.Email.Equals(name, StringComparison.OrdinalIgnoreCase)));
+            if (matchedUser != null)
+                return (FormatUserName(matchedUser), string.IsNullOrWhiteSpace(matchedUser.Role) ? fallbackRole : matchedUser.Role.Trim());
+
+            return (name, fallbackRole);
+        }
+
+        var bId = GetLongProp(entity.GetType(), entity, "BranchId") ?? (businessBranches.FirstOrDefault()?.BranchId ?? 0L);
+        return ResolveUserByRoleOrBranch(bId, fallbackRole, roleKeywords.Length > 0 ? roleKeywords : new[] { fallbackRole });
+    }
+
+    static string NormalizeAction(string raw)
+    {
+        var clean = (raw ?? "").Trim();
+        foreach (var opt in ActionOptions)
+        {
+            if (clean.Contains(opt, StringComparison.OrdinalIgnoreCase))
+                return opt;
+        }
+        return string.IsNullOrWhiteSpace(clean) ? "Update" : clean;
+    }
+
+    static string PillClass(string action) => action switch
+    {
+        "Login" or "Payment" => "pill-green",
+        "Delete" or "Logout" => "pill-red",
+        "Update" => "pill-earth",
+        _ => ""
+    };
+
+    static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
+
+    static string? GetStringProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                var v = p.GetValue(obj)?.ToString();
+                if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            }
+        }
+        return null;
+    }
+
+    static long? GetLongProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && long.TryParse(p.GetValue(obj)?.ToString(), out var v)) return v;
+        }
+        return null;
+    }
+
+    static DateTime? GetDateProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.GetValue(obj) is DateTime dt) return dt;
+        }
+        return null;
+    }
+
+    static bool GetBoolProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.GetValue(obj) is bool b) return b;
+        }
+        return false;
+    }
+
+    // ---------- FILTERED & PAGINATION ----------
+    List<LogEntry> Filtered => logs
+        .Where(l => !EffectiveBranchId.HasValue || l.BranchId == EffectiveBranchId.Value)
+        .Where(l => IsInPeriod(l.When))
+        .Where(l => string.IsNullOrEmpty(actionFilter) || l.Action == actionFilter)
+        .Where(l => string.IsNullOrWhiteSpace(searchText)
+            || l.Actor.Contains(searchText, StringComparison.OrdinalIgnoreCase)
+            || l.Module.Contains(searchText, StringComparison.OrdinalIgnoreCase)
+            || l.Details.Contains(searchText, StringComparison.OrdinalIgnoreCase)
+            || l.Record.Contains(searchText, StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(l => l.When)
+        .ToList();
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling((double)Filtered.Count / pageSize));
+    private int StartEntry => Filtered.Count == 0 ? 0 : (currentPage - 1) * pageSize + 1;
+    private int EndEntry => Math.Min(currentPage * pageSize, Filtered.Count);
+
+    private IEnumerable<LogEntry> PaginatedLogs
+    {
+        get
+        {
+            if (currentPage > TotalPages) currentPage = TotalPages;
+            if (currentPage < 1) currentPage = 1;
+            return Filtered.Skip((currentPage - 1) * pageSize).Take(pageSize);
+        }
+    }
+
+    private void GoToPage(int page) => currentPage = page;
+    private void PreviousPage() { if (currentPage > 1) currentPage--; }
+    private void NextPage() { if (currentPage < TotalPages) currentPage++; }
+    private void ResetPagination() => currentPage = 1;
+}

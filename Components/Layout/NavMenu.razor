@@ -106,7 +106,7 @@
         <!-- ========================================== -->
         @if (Auth.CurrentRole == AgriNexus.Services.UserRole.TenantAdmin)
         {
-            var bizRoutes = new[] { "/branches", "/staff", "/my-subscription", "/tenant-reports", "/business-settings" };
+            var bizRoutes = new[] { "/branches", "/staff", "/my-subscription", "/tenant-reports", "/business-settings", "/system-logs" };
             var bizOpen = IsGroupExpanded("business", bizRoutes);
 
             var farmRoutes = new[] { "/farms", "/crops" };
@@ -142,6 +142,7 @@
                         <div class="nav-item"><NavLink class="nav-link" href="/my-subscription"><i class="bi bi-credit-card"></i> <span>My Subscription</span></NavLink></div>
                         <div class="nav-item"><NavLink class="nav-link" href="/tenant-reports"><i class="bi bi-bar-chart"></i> <span>Consolidated Reports</span></NavLink></div>
                         <div class="nav-item"><NavLink class="nav-link" href="/business-settings"><i class="bi bi-gear"></i> <span>Business Settings</span></NavLink></div>
+                        <div class="nav-item"><NavLink class="nav-link" href="/system-logs"><i class="bi bi-shield-check"></i> <span>System Logs</span></NavLink></div>
                     </div>
                 }
             </div>
@@ -558,7 +559,7 @@
     private static readonly RouteGroupDef[] AllRouteGroups =
     {
         new("platform", new[] { "/businesses", "/subscription-plans", "/subscriptions", "/audit-logs", "/sync-backup", "/reports" }),
-        new("business", new[] { "/branches", "/staff", "/my-subscription", "/tenant-reports", "/business-settings" }),
+        new("business", new[] { "/branches", "/staff", "/my-subscription", "/tenant-reports", "/business-settings", "/system-logs" }),
         new("farm", new[] { "/farms", "/crops" }),
         new("inventory", new[] { "/inventory", "/stock", "/suppliers" }),
         new("labor", new[] { "/workers", "/assignments", "/attendance", "/harvest" }),

@@ -1,269 +1,327 @@
 ﻿@page "/labor-harvest-dashboard"
+@using System.Collections
 @using System.Globalization
-
-<!-- BUSINESS / BRANCH FILTER -->
-<div class="filter-bar mb-4">
-    <div class="filter-box">
-        <i class="bi bi-buildings"></i>
-        <span class="filter-label">BUSINESS</span>
-        <select class="filter-select" @bind="business" @bind:after="OnBusinessChanged">
-            @foreach (var b in BusinessNames)
-            {
-                <option value="@b">@b</option>
-            }
-        </select>
-    </div>
-
-    <div class="filter-box">
-        <i class="bi bi-shop"></i>
-        <span class="filter-label">BRANCH</span>
-        <select class="filter-select" @bind="branch">
-            @foreach (var b in CurrentBranches)
-            {
-                <option value="@b">@b</option>
-            }
-        </select>
-    </div>
-</div>
+@using System.Reflection
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext Db
+@inject AgriNexus.Services.AuthService Auth
+@inject NavigationManager Nav
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
         <h2 class="page-title">Labor &amp; Harvest Dashboard</h2>
-        <p class="text-muted mb-0 page-sub">Worker records, daily assignments, attendance logs, labor cost, and harvest activity for your branch.</p>
+        <p class="text-muted mb-0 page-sub">
+            <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · <strong>@branchName</strong> · worker records, assignments, attendance logs, labor cost, and harvest activity.
+        </p>
     </div>
-    <div class="d-flex gap-2">
-        <a href="attendance" class="btn-outline-lg">Log attendance</a>
-        <a href="harvest" class="btn-primary-lg">Record harvest</a>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="dashboard-filter-wrap">
+            <i class="bi bi-funnel dashboard-filter-icon"></i>
+            <select class="dashboard-filter-select" value="@selectedPeriod" @onchange="OnPeriodChanged" aria-label="Filter period">
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="year">This Year</option>
+                <option value="all">All Time</option>
+            </select>
+            <i class="bi bi-chevron-down dashboard-filter-caret"></i>
+        </div>
+
+        <a href="attendance" class="btn-outline-lg"><i class="bi bi-clock-history text-success"></i> Log attendance</a>
+        <a href="harvest" class="btn-primary-lg"><i class="bi bi-flower1"></i> Record harvest</a>
     </div>
 </div>
 
-<!-- STAT CARDS -->
-<div class="row g-3 mb-4">
-    @foreach (var s in Stats)
-    {
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="stat-card h-100">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <span class="card-title">@s.Title</span>
-                    <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
-                </div>
-                <div class="mt-3">
-                    <div class="card-value">@s.Value</div>
-                    <div class="text-muted small mt-1">@s.Note</div>
+@if (!string.IsNullOrWhiteSpace(actionMessage))
+{
+    <div class="alert alert-success border-0 rounded-3 py-2 px-3 small mb-3" style="background-color:#E8F3EC;color:#1B5E34;">
+        <i class="bi bi-check-circle-fill me-1"></i> @actionMessage
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="panel">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading labor &amp; harvest dashboard...
+        </div>
+    </div>
+}
+else
+{
+    <!-- STAT CARDS -->
+    <div class="row g-3 mb-4">
+        @foreach (var s in Stats)
+        {
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="stat-card h-100">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <span class="card-title">@s.Title</span>
+                        <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
+                    </div>
+                    <div class="mt-3">
+                        <div class="card-value @s.ValueClass">@s.Value</div>
+                        <div class="text-muted small mt-1">@s.Note</div>
+                    </div>
                 </div>
             </div>
-        </div>
-    }
-</div>
-
-<!-- CHARTS -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-lg-8">
-        <div class="card-box h-100">
-            <div class="panel-title">Labor cost — last 7 days</div>
-            <div class="panel-sub">Daily wage cost from work logs</div>
-
-            <svg viewBox="0 0 640 300" class="w-100" role="img" aria-label="Labor cost last 7 days">
-                @for (int i = 0; i <= 4; i++)
-                {
-                    var y = 20 + i * 60;
-                    var val = LaborMax / 4 * (4 - i);
-                    <g>
-                        <line x1="56" x2="630" y1="@y" y2="@y" stroke="#E2E8F0" stroke-dasharray="3 4" />
-                        <text x="48" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@AxisLabel(val)</text>
-                    </g>
-                }
-                @for (int i = 0; i < LaborDays.Count; i++)
-                {
-                    var d = LaborDays[i];
-                    var slot = 574.0 / LaborDays.Count;
-                    var bw = slot * 0.5;
-                    var x = 56 + i * slot + (slot - bw) / 2;
-                    var h = d.Amount <= 0 ? 0 : Math.Max(2, (double)d.Amount / LaborMax * 240);
-                    <g>
-                        @if (h > 0)
-                        {
-                            <rect x="@F(x)" y="@F(260 - h)" width="@F(bw)" height="@F(h)" rx="6" fill="#62A834" />
-                        }
-                        <text x="@F(56 + i * slot + slot / 2)" y="282" text-anchor="middle" font-size="12" fill="#475569">@d.Label</text>
-                    </g>
-                }
-            </svg>
-        </div>
+        }
     </div>
 
-    <div class="col-12 col-lg-4">
-        <div class="card-box h-100">
-            <div class="panel-title">Workforce by skill</div>
-            <div class="panel-sub">Where your workers are strongest</div>
+    <!-- CHARTS -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-8">
+            <div class="card-box h-100">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                        <div class="panel-title">Labor cost — last 7 days</div>
+                        <div class="panel-sub">@branchName · daily wage cost from work logs</div>
+                    </div>
+                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart-fill"></i></div>
+                </div>
 
-            <div class="d-flex justify-content-center my-4">
-                <svg viewBox="0 0 200 200" width="240" height="240" role="img" aria-label="Workforce by skill">
-                    @foreach (var seg in DonutSegments)
+                    <svg viewBox="0 0 640 300" class="labor-bar-svg w-100 mt-2" role="img" aria-label="Labor cost last 7 days">
+                    <defs>
+                        <linearGradient id="laborBarGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#78BE3F" />
+                            <stop offset="100%" stop-color="#1B5E34" />
+                        </linearGradient>
+                    </defs>
+
+                    @for (int i = 0; i <= 4; i++)
                     {
-                        <circle cx="100" cy="100" r="@F(Radius)" fill="none" stroke="@seg.Color" stroke-width="32"
-                                stroke-dasharray="@seg.Dash" stroke-dashoffset="@seg.Offset"
-                                transform="rotate(-90 100 100)" />
+                        var y = 20 + i * 60;
+                        var val = LaborMax / 4 * (4 - i);
+                        <g>
+                            <line x1="56" x2="630" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="3 4" />
+                            <text x="48" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@AxisLabel(val)</text>
+                        </g>
+                    }
+                    @for (int i = 0; i < LaborDays.Count; i++)
+                    {
+                        var d = LaborDays[i];
+                        var slot = 574.0 / Math.Max(LaborDays.Count, 1);
+                        var bw = slot * 0.5;
+                        var x = 56 + i * slot + (slot - bw) / 2;
+                        var h = d.Amount <= 0 ? 0 : Math.Max(2, Math.Min((double)d.Amount / LaborMax * 240, 240));
+                        var barY = 260 - h;
+                        <g>
+                            @if (h > 0)
+                            {
+                                <rect x="@F(x)" y="@F(barY)" width="@F(bw)" height="@F(h)" rx="6" fill="url(#laborBarGrad)" />
+                                @((MarkupString)$"<text x=\"{F(x + bw / 2)}\" y=\"{F(barY - 5)}\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#1B5E34\">{AxisLabel((double)d.Amount)}</text>")
+                            }
+                            <text x="@F(56 + i * slot + slot / 2)" y="282" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">@d.Label</text>
+                        </g>
                     }
                 </svg>
             </div>
-
-            <div class="d-flex justify-content-center gap-3 small text-muted flex-wrap">
-                @foreach (var k in Skills)
-                {
-                    <span><span class="legend-dot" style="background:@k.Color"></span>@k.Name</span>
-                }
-            </div>
         </div>
-    </div>
-</div>
 
-<!-- ASSIGNMENTS + HARVEST LOTS -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-lg-6">
-        <div class="panel h-100">
-            <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+        <div class="col-12 col-lg-4">
+            <div class="card-box h-100 d-flex flex-column justify-content-between">
                 <div>
-                    <div class="panel-title">Open work assignments</div>
-                    <div class="panel-sub mb-0">Pending and ongoing tasks</div>
+                    <div class="d-flex justify-content-between align-items-start mb-1">
+                        <div>
+                            <div class="panel-title">Workforce by skill</div>
+                            <div class="panel-sub">Where your workers are strongest</div>
+                        </div>
+                        <div class="stat-icon stat-icon-moss"><i class="bi bi-pie-chart-fill"></i></div>
+                    </div>
+
+                    <div class="d-flex justify-content-center my-3 position-relative">
+                        <svg viewBox="0 0 200 200" width="215" height="215" role="img" aria-label="Workforce by skill">
+                            @if (workers.Count > 0)
+                            {
+                                @foreach (var seg in DonutSegments)
+                                {
+                                    <circle cx="100" cy="100" r="@F(Radius)" fill="none" stroke="@seg.Color" stroke-width="28"
+                                            stroke-dasharray="@seg.Dash" stroke-dashoffset="@seg.Offset"
+                                            transform="rotate(-90 100 100)" />
+                                }
+                            }
+                            else
+                            {
+                                <circle cx="100" cy="100" r="@F(Radius)" fill="none" stroke="#E2ECE6" stroke-width="28" />
+                            }
+                        </svg>
+                        <div class="position-absolute top-50 start-50 translate-middle text-center" style="pointer-events:none;">
+                            <div class="fw-bolder" style="font-size: 1.25rem; color: #0A2B1D;">@workers.Count</div>
+                            <div class="text-muted fw-semibold" style="font-size: 0.68rem;">WORKERS</div>
+                        </div>
+                    </div>
                 </div>
-                <a href="work-assignments" class="btn-pill">All assignments</a>
-            </div>
-            <div class="table-wrap">
-                <table class="table data-table align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th>Worker</th>
-                            <th>Task</th>
-                            <th>Plot</th>
-                            <th>Assigned</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var a in OpenAssignments)
-                        {
-                            <tr>
-                                <td class="col-worker">@a.Worker</td>
-                                <td class="col-task">@a.Task</td>
-                                <td class="col-plot">@a.Plot</td>
-                                <td class="col-date">@a.Assigned.ToString("MMM d, yyyy", Inv)</td>
-                                <td><span class="pill @(a.Status == "Ongoing" ? "pill-green" : "pill-yellow")">@a.Status</span></td>
-                            </tr>
-                        }
-                        @if (OpenAssignments.Count == 0)
-                        {
-                            <tr><td colspan="5" class="text-center text-muted py-4">No open assignments.</td></tr>
-                        }
-                    </tbody>
-                </table>
+
+                <div class="skill-legend-grid mt-2">
+                    @foreach (var k in Skills)
+                    {
+                        var cnt = workers.Count(w => string.Equals(w.Skill, k.Name, StringComparison.OrdinalIgnoreCase));
+                        <div class="skill-legend-item">
+                            <span class="legend-dot" style="background:@k.Color"></span>
+                            <span class="skill-legend-name">@k.Name</span>
+                            <span class="skill-legend-count">(@cnt)</span>
+                        </div>
+                    }
+                </div>
             </div>
         </div>
     </div>
 
-    <div class="col-12 col-lg-6">
-        <div class="panel h-100">
-            <div class="panel-head d-flex justify-content-between align-items-start gap-2">
-                <div>
-                    <div class="panel-title">Harvest lots to approve</div>
-                    <div class="panel-sub mb-0">Approved lots post into produce stock</div>
+    <!-- ASSIGNMENTS + HARVEST LOTS -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-6">
+            <div class="panel h-100">
+                <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <div class="panel-title">Open work assignments</div>
+                        <div class="panel-sub mb-0">Pending and ongoing tasks</div>
+                    </div>
+                    <a href="assignments" class="btn-pill"><i class="bi bi-clipboard-check text-success me-1"></i>All assignments</a>
                 </div>
-                <a href="harvest" class="btn-pill">Harvest recording</a>
-            </div>
-
-            @if (PendingHarvests.Count == 0)
-            {
-                <div class="empty-state">
-                    <div class="empty-icon"><i class="bi bi-inbox"></i></div>
-                    <div class="fw-semibold">Nothing awaiting approval</div>
-                </div>
-            }
-            else
-            {
                 <div class="table-wrap">
                     <table class="table data-table align-middle mb-0">
                         <thead>
-                            <tr><th>Lot</th><th>Crop</th><th>Quantity</th><th>Grade</th><th></th></tr>
+                            <tr>
+                                <th>Worker</th>
+                                <th>Task</th>
+                                <th>Plot</th>
+                                <th>Assigned</th>
+                                <th>Status</th>
+                            </tr>
                         </thead>
                         <tbody>
-                            @foreach (var h in PendingHarvests)
+                            @foreach (var a in OpenAssignments)
                             {
                                 <tr>
-                                    <td class="text-nowrap">@h.Lot</td>
-                                    <td>@h.Crop</td>
-                                    <td class="text-nowrap">@h.Kg kg</td>
-                                    <td>@h.Grade</td>
-                                    <td class="text-end">
-                                        <button type="button" class="btn-pill" @onclick="() => ApproveHarvest(h.Id)">Approve</button>
-                                    </td>
+                                    <td class="col-worker fw-semibold">@a.Worker</td>
+                                    <td class="col-task">@a.Task</td>
+                                    <td class="col-plot text-muted">@a.Plot</td>
+                                    <td class="col-date text-nowrap text-muted">@a.Assigned.ToString("MMM d, yyyy", Inv)</td>
+                                    <td><span class="pill @(string.Equals(a.Status, "Ongoing", StringComparison.OrdinalIgnoreCase) || string.Equals(a.Status, "In Progress", StringComparison.OrdinalIgnoreCase) ? "pill-forest" : "pill-earth")">@a.Status</span></td>
                                 </tr>
+                            }
+                            @if (OpenAssignments.Count == 0)
+                            {
+                                <tr><td colspan="5" class="text-center text-muted py-4">No open assignments.</td></tr>
                             }
                         </tbody>
                     </table>
                 </div>
-            }
+            </div>
         </div>
-    </div>
-</div>
 
-<!-- RECENT WORK LOGS -->
-<div class="panel mb-4">
-    <div class="panel-head d-flex justify-content-between align-items-start gap-2">
-        <div>
-            <div class="panel-title">Recent attendance and work logs</div>
-            <div class="panel-sub mb-0">Latest recorded work days</div>
-        </div>
-        <i class="bi bi-clipboard-check head-icon"></i>
-    </div>
-    <div class="table-wrap">
-        <table class="table data-table align-middle mb-0">
-            <thead>
-                <tr>
-                    <th>Worker</th>
-                    <th>Date</th>
-                    <th>Task</th>
-                    <th>Hours</th>
-                    <th>Plot</th>
-                    <th>Cost</th>
-                    <th>Status</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var l in RecentLogs)
+        <div class="col-12 col-lg-6">
+            <div class="panel h-100">
+                <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <div class="panel-title">Harvest lots to approve</div>
+                        <div class="panel-sub mb-0">Approved lots post into produce stock</div>
+                    </div>
+                    <a href="harvest" class="btn-pill"><i class="bi bi-flower1 text-success me-1"></i>Harvest recording</a>
+                </div>
+
+                @if (PendingHarvests.Count == 0)
                 {
-                    <tr>
-                        <td class="text-nowrap">@l.Worker</td>
-                        <td class="text-nowrap">@l.Date.ToString("MMM d, yyyy", Inv)</td>
-                        <td class="col-log-task">@l.Task</td>
-                        <td>@l.Hours</td>
-                        <td class="text-nowrap">@l.Plot</td>
-                        <td class="text-nowrap">@Peso(l.Cost)</td>
-                        <td><span class="pill @(l.Status == "Approved" ? "pill-green" : "pill-gray")">@l.Status</span></td>
-                        <td class="text-end">
-                            @if (l.Status != "Approved")
-                            {
-                                <button type="button" class="btn-pill" @onclick="() => ApproveLog(l.Id)">Approve</button>
-                            }
-                        </td>
-                    </tr>
+                    <div class="empty-state">
+                        <div class="empty-icon"><i class="bi bi-inbox"></i></div>
+                        <div class="fw-semibold">Nothing awaiting approval</div>
+                    </div>
                 }
-            </tbody>
-        </table>
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="table data-table align-middle mb-0">
+                            <thead>
+                                <tr><th>Lot</th><th>Crop</th><th>Quantity</th><th>Grade</th><th></th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var h in PendingHarvests)
+                                {
+                                    <tr>
+                                        <td class="text-nowrap"><span class="code-badge">@h.Lot</span></td>
+                                        <td class="fw-medium">@h.Crop</td>
+                                        <td class="text-nowrap fw-semibold">@Qty(h.Kg) kg</td>
+                                        <td>@h.Grade</td>
+                                        <td class="text-end">
+                                            <button type="button" class="btn-pill" @onclick="() => ApproveHarvestAsync(h)">Approve</button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
     </div>
-</div>
+
+    <!-- RECENT WORK LOGS -->
+    <div class="panel mb-4">
+        <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+            <div>
+                <div class="panel-title">Recent attendance and work logs</div>
+                <div class="panel-sub mb-0">Latest recorded work days (@PeriodLabel)</div>
+            </div>
+            <div class="row-avatar"><i class="bi bi-clipboard-check"></i></div>
+        </div>
+        <div class="table-wrap">
+            <table class="table data-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Worker</th>
+                        <th>Date</th>
+                        <th>Task</th>
+                        <th>Hours</th>
+                        <th>Plot</th>
+                        <th>Cost</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in RecentLogs)
+                    {
+                        <tr>
+                            <td class="text-nowrap fw-semibold">@l.Worker</td>
+                            <td class="text-nowrap text-muted">@l.Date.ToString("MMM d, yyyy", Inv)</td>
+                            <td class="col-log-task">@l.Task</td>
+                            <td>@Qty(l.Hours)</td>
+                            <td class="text-nowrap text-muted">@l.Plot</td>
+                            <td class="text-nowrap fw-semibold">@Peso(l.Cost)</td>
+                            <td><span class="pill @(string.Equals(l.Status, "Approved", StringComparison.OrdinalIgnoreCase) ? "pill-forest" : "pill-earth")">@l.Status</span></td>
+                            <td class="text-end">
+                                @if (!string.Equals(l.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <button type="button" class="btn-pill" @onclick="() => ApproveLogAsync(l)">Approve</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    @if (RecentLogs.Count == 0)
+                    {
+                        <tr><td colspan="8" class="text-center text-muted py-4">No attendance or work logs for @PeriodLabel.ToLowerInvariant().</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
 
 @code {
     // ---------- MODELS ----------
-    record Stat(string Title, string Value, string Note, string Icon, string IconClass);
+    record Stat(string Title, string Value, string Note, string Icon, string IconClass, string ValueClass = "");
     record DayAmt(DateTime Date, decimal Amount)
     {
         public string Label => Date.ToString("ddd", CultureInfo.InvariantCulture);
     }
-    record WorkerRec(string Name, string Skill, bool Active);
-    record AssignRec(int Id, string Worker, string Task, string Plot, DateTime Assigned, string Status);
-    record WorkLog(int Id, string Worker, DateTime Date, string Task, int Hours, string Plot, decimal Cost, string Status);
-    record HarvestLot(int Id, string Lot, string Crop, int Kg, string Grade, bool Approved);
+    record WorkerRec(long WorkerId, string Name, string Skill, bool Active);
+    record AssignRec(object? Entity, string Worker, string Task, string Plot, DateTime Assigned, string Status);
+    record WorkLogRec(object? Entity, string Worker, DateTime Date, string Task, decimal Hours, string Plot, decimal Cost, string Status);
+    record HarvestLot(HarvestRecord Entity, string Lot, string Crop, decimal Kg, string Grade, bool Approved);
     record SkillRow(string Name, string Color);
     record Segment(string Color, string Dash, string Offset);
 
@@ -271,75 +329,356 @@
     const double Radius = 70;
     static readonly double Circ = 2 * Math.PI * Radius;
 
-    // ---------- FILTER STATE ----------
-    string business = "Verdant Agri Ventures";
-    string branch = "North Field Branch";
+    bool isLoading = true;
+    string selectedPeriod = "month";
+    string actionMessage = "";
 
-    static readonly string[] BusinessNames =
-    {
-        "Sunrise Rice Farmers Coop", "Green Valley Farms", "Verdant Agri Ventures",
-        "Harvest Hills Agri Corp", "Bicol River Organic Growers",
-    };
+    long businessId;
+    long activeBranchId;
+    string businessName = "AgriNexus";
+    string branchName = "Assigned Branch";
 
-    // TODO: kuhaa sa database ang branches kada business
-    static readonly Dictionary<string, string[]> BranchesByBusiness = new()
-    {
-        ["Verdant Agri Ventures"] = new[] { "North Field Branch", "South Valley Branch", "Central Packing Branch" },
-    };
+    List<Branch> rawBranches = new();
+    List<Plot> rawPlots = new();
+    Dictionary<int, string> plotNameMap = new();
+    Dictionary<long, string> workerNameMap = new();
+    List<WorkerRec> workers = new();
+    List<AssignRec> assignments = new();
+    List<WorkLogRec> workLogs = new();
+    List<HarvestLot> harvests = new();
 
-    string[] CurrentBranches =>
-        BranchesByBusiness.TryGetValue(business, out var b) ? b : new[] { "Main Branch" };
-
-    void OnBusinessChanged() => branch = CurrentBranches[0];
-
-    // ---------- TEMPORARY DATA (North Field Branch, ilisi sa database later) ----------
-    readonly List<WorkerRec> workers = new()
-    {
-        new("Ernesto Bacani", "Irrigation", true),
-        new("Ronnie Aquino", "Spraying", true),
-        new("Jomar Salvador", "Harvesting", true),
-        new("Lito Marasigan", "Planting", true),
-    };
-
-    // Order sa legend (parehas sa screenshot)
     static readonly SkillRow[] Skills =
-    {
-        new("Spraying", "#1F6B3B"), new("Planting", "#62A834"), new("Harvesting", "#92D050"), new("Irrigation", "#A86B4C"),
+        {
+        new("General", "#4A6332"),
+        new("Irrigation", "#7A5230"),
+        new("Spraying", "#1B5E34"),
+        new("Harvesting", "#78BE3F"),
+        new("Planting", "#4E8D2A"),
+        new("Packing", "#A8D063"),
+        new("Driving", "#9B6E46"),
     };
 
-    // Order sa pag-drawing sa donut, clockwise gikan sa taas (parehas sa screenshot)
-    static readonly string[] DonutOrder = { "Spraying", "Irrigation", "Harvesting", "Planting" };
-
-    readonly List<AssignRec> assignments = new()
+    static readonly string[] DonutOrder =
     {
-        new(1, "Ernesto Bacani", "Irrigation scheduling and canal check", "North Plot A", new(2026, 10, 24), "Ongoing"),
-        new(2, "Ronnie Aquino",  "Pest monitoring and spraying",          "North Plot B", new(2026, 10, 24), "Ongoing"),
-        new(3, "Jomar Salvador", "Harvest preparation — sacks and twine", "North Plot A", new(2026, 10, 23), "Pending"),
-        new(4, "Lito Marasigan", "Land preparation for next vegetable cycle", "North Plot C", new(2026, 10, 22), "Pending"),
+        "Spraying", "Irrigation", "Harvesting", "Planting", "Packing", "Driving", "General"
     };
 
-    // Walay logs karong bulana (Nov), mao nga 0 hours ug ₱0.00 sa stat cards
-    List<WorkLog> workLogs = new()
+    string PeriodLabel => selectedPeriod switch
     {
-        new(1, "Ernesto Bacani", new(2026, 10, 24), "Irrigation scheduling", 8, "North Plot A", 500, "Recorded"),
-        new(2, "Jomar Salvador", new(2026, 10, 24), "Harvest preparation",   8, "North Plot A", 400, "Recorded"),
-        new(3, "Lito Marasigan", new(2026, 10, 23), "Land preparation",      8, "North Plot C", 400, "Recorded"),
-        new(4, "Ronnie Aquino",  new(2026, 10, 23), "Pest monitoring",       8, "North Plot B", 450, "Approved"),
-        new(5, "Ernesto Bacani", new(2026, 10, 22), "Canal check",           8, "North Plot A", 500, "Approved"),
-        new(6, "Jomar Salvador", new(2026, 10, 22), "Sack and twine prep",   6, "North Plot A", 300, "Approved"),
+        "today" => "Today",
+        "week" => "This Week",
+        "year" => "This Year",
+        "all" => "All Time",
+        _ => "This Month"
     };
 
-    // 2 ka harvest records, parehas na-approve na (0 awaiting)
-    List<HarvestLot> harvests = new()
+    protected override async Task OnInitializedAsync()
     {
-        new(1, "LOT-004", "Rice", 320, "Grade A", true),
-        new(2, "LOT-005", "Corn", 210, "Grade A", true),
-    };
+        try
+        {
+            await ResolveBranchScopeAsync();
+            await LoadLaborHarvestDataAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    async Task OnPeriodChanged(ChangeEventArgs e)
+    {
+        selectedPeriod = e.Value?.ToString() ?? "month";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    async Task ResolveBranchScopeAsync()
+    {
+        User? currentUser = null;
+
+        if (Auth.CurrentUserId > 0)
+        {
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UserId == Auth.CurrentUserId);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserEmail))
+        {
+            var cleanEmail = Auth.CurrentUserEmail.Trim().ToLower();
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+        {
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => (u.FName + " " + u.LName) == Auth.CurrentUserName
+                                       || u.FName == Auth.CurrentUserName);
+        }
+
+        if (currentUser?.BusinessId != null && currentUser.BusinessId.Value > 0)
+        {
+            businessId = currentUser.BusinessId.Value;
+        }
+        else
+        {
+            var firstBiz = await Db.Businesses
+                .AsNoTracking()
+                .Where(b => !b.IsArchived)
+                .OrderBy(b => b.BusinessId)
+                .FirstOrDefaultAsync();
+            businessId = firstBiz?.BusinessId ?? 0;
+        }
+
+        var biz = await Db.Businesses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.BusinessId == businessId && !b.IsArchived);
+        if (!string.IsNullOrWhiteSpace(biz?.BusinessName))
+            businessName = biz.BusinessName.Trim();
+
+        rawBranches = await Db.Branches
+            .AsNoTracking()
+            .Where(b => b.BusinessId == businessId)
+            .OrderBy(b => b.BranchName)
+            .ToListAsync();
+
+        if (currentUser?.BranchId.HasValue == true && currentUser.BranchId.Value > 0)
+        {
+            activeBranchId = currentUser.BranchId.Value;
+        }
+        else
+        {
+            activeBranchId = rawBranches.FirstOrDefault()?.BranchId ?? 0L;
+        }
+
+        var matchedBranch = rawBranches.FirstOrDefault(b => b.BranchId == activeBranchId);
+        branchName = matchedBranch?.BranchName ?? (activeBranchId > 0 ? $"Branch #{activeBranchId}" : "Main Branch");
+    }
+
+    async Task LoadLaborHarvestDataAsync()
+    {
+        var farms = await Db.Farms
+            .AsNoTracking()
+            .Where(f => f.BranchId == activeBranchId)
+            .ToListAsync();
+
+        var farmIds = farms.Select(f => f.FarmId).ToList();
+        rawPlots = await Db.Plots
+            .AsNoTracking()
+            .Where(p => farmIds.Contains(p.FarmId))
+            .ToListAsync();
+
+        plotNameMap = rawPlots.ToDictionary(p => p.PlotId, p => p.PlotName);
+
+        var dbWorkers = await Db.Workers
+            .AsNoTracking()
+            .Where(w => w.BranchId == activeBranchId)
+            .ToListAsync();
+
+        workerNameMap.Clear();
+        workers.Clear();
+
+        foreach (var w in dbWorkers)
+        {
+            var wt = w.GetType();
+            var wId = GetLongProp(wt, w, "WorkerId", "Id") ?? 0;
+            var name = GetStringProp(wt, w, "FullName", "WorkerName", "Name");
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                var fn = GetStringProp(wt, w, "FName", "FirstName");
+                var ln = GetStringProp(wt, w, "LName", "LastName");
+                name = $"{fn} {ln}".Trim();
+            }
+            if (string.IsNullOrWhiteSpace(name)) name = $"Worker #{wId}";
+
+            var skill = NormalizeSkill(GetStringProp(wt, w, "Skill", "Specialty", "PrimarySkill", "Role"));
+            var status = (GetStringProp(wt, w, "Status", "State") ?? "").Trim().ToLowerInvariant();
+            var isActive = string.IsNullOrEmpty(status)
+                        || status == "active"
+                        || status == "available"
+                        || status == "assigned"
+                        || status == "on duty";
+
+            if (wId > 0) workerNameMap[wId] = name;
+            workers.Add(new WorkerRec(wId, name, skill, isActive));
+        }
+
+        // Open work assignments (via reflection if DbSet exists)
+        assignments.Clear();
+        var assignProp = Db.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("WorkAssignments", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("TaskAssignments", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("Assignments", StringComparison.OrdinalIgnoreCase));
+
+        if (assignProp?.GetValue(Db) is IQueryable assignQuery)
+        {
+            var rows = await assignQuery.Cast<object>().ToListAsync();
+            foreach (var row in rows)
+            {
+                var rt = row.GetType();
+                var bId = GetLongProp(rt, row, "BranchId");
+                if (bId.HasValue && bId.Value > 0 && bId.Value != activeBranchId) continue;
+
+                var status = GetStringProp(rt, row, "Status", "State") ?? "Pending";
+                var lowerSt = status.Trim().ToLowerInvariant();
+                if (lowerSt == "completed" || lowerSt == "done" || lowerSt == "cancelled" || lowerSt == "canceled" || lowerSt == "archived")
+                    continue;
+
+                var wId = GetLongProp(rt, row, "WorkerId") ?? 0;
+                var wName = GetStringProp(rt, row, "WorkerName");
+                if (string.IsNullOrWhiteSpace(wName) && wId > 0 && workerNameMap.TryGetValue(wId, out var mappedW))
+                    wName = mappedW;
+
+                var task = GetStringProp(rt, row, "TaskTitle", "TaskName", "Task", "Description", "Title") ?? "Field Task";
+                var pId = (int)(GetLongProp(rt, row, "PlotId") ?? 0);
+                var plot = GetStringProp(rt, row, "PlotName");
+                if (string.IsNullOrWhiteSpace(plot) && pId > 0 && plotNameMap.TryGetValue(pId, out var mappedP))
+                    plot = mappedP;
+
+                var dt = GetDateProp(rt, row, "AssignedDate", "StartDate", "Date", "CreatedAt") ?? DateTime.Today;
+
+                assignments.Add(new AssignRec(
+                    row,
+                    string.IsNullOrWhiteSpace(wName) ? "Assigned Worker" : wName,
+                    task,
+                    string.IsNullOrWhiteSpace(plot) ? "—" : plot,
+                    dt,
+                    status
+                ));
+            }
+        }
+
+        // Work / attendance logs (via reflection if DbSet exists)
+        workLogs.Clear();
+        var logProp = Db.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("WorkLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("AttendanceLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("LaborLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("AttendanceRecords", StringComparison.OrdinalIgnoreCase));
+
+        if (logProp?.GetValue(Db) is IQueryable logQuery)
+        {
+            var rows = await logQuery.Cast<object>().ToListAsync();
+            foreach (var row in rows)
+            {
+                var rt = row.GetType();
+                var bId = GetLongProp(rt, row, "BranchId");
+                if (bId.HasValue && bId.Value > 0 && bId.Value != activeBranchId) continue;
+
+                var wId = GetLongProp(rt, row, "WorkerId") ?? 0;
+                var wName = GetStringProp(rt, row, "WorkerName");
+                if (string.IsNullOrWhiteSpace(wName) && wId > 0 && workerNameMap.TryGetValue(wId, out var mappedW))
+                    wName = mappedW;
+
+                var dt = GetDateProp(rt, row, "WorkDate", "LogDate", "AttendanceDate", "Date", "CreatedAt") ?? DateTime.Today;
+                var task = GetStringProp(rt, row, "TaskName", "Task", "Activity", "Notes", "Remarks") ?? "Field Work";
+                var hours = GetDecimalProp(rt, row, "HoursWorked", "Hours", "TotalHours");
+                var pId = (int)(GetLongProp(rt, row, "PlotId") ?? 0);
+                var plot = GetStringProp(rt, row, "PlotName");
+                if (string.IsNullOrWhiteSpace(plot) && pId > 0 && plotNameMap.TryGetValue(pId, out var mappedP))
+                    plot = mappedP;
+
+                var cost = GetDecimalProp(rt, row, "LaborCost", "WageCost", "Cost", "Amount");
+                var status = GetStringProp(rt, row, "Status", "ApprovalStatus") ?? "Recorded";
+
+                workLogs.Add(new WorkLogRec(
+                    row,
+                    string.IsNullOrWhiteSpace(wName) ? "Worker" : wName,
+                    dt,
+                    task,
+                    hours,
+                    string.IsNullOrWhiteSpace(plot) ? "—" : plot,
+                    cost,
+                    status
+                ));
+            }
+        }
+
+        // Harvest records scoped to business & branch
+        var plotIds = rawPlots.Select(p => p.PlotId).ToHashSet();
+        var dbHarvests = await Db.HarvestRecords
+            .AsNoTracking()
+            .Where(h => h.BusinessId == businessId)
+            .OrderByDescending(h => h.HarvestDate)
+            .ToListAsync();
+
+        harvests = dbHarvests
+            .Where(h =>
+            {
+                var hBranchId = GetLongProp(h.GetType(), h, "BranchId");
+                if (hBranchId.HasValue && hBranchId.Value > 0)
+                    return hBranchId.Value == activeBranchId;
+
+                var hPlotId = GetLongProp(h.GetType(), h, "PlotId");
+                if (hPlotId.HasValue && plotIds.Contains((int)hPlotId.Value))
+                    return true;
+
+                return plotIds.Count > 0 || rawBranches.Count <= 1;
+            })
+            .Select(h => new HarvestLot(
+                h,
+                string.IsNullOrWhiteSpace(GetStringProp(h.GetType(), h, "LotCode", "BatchCode", "ReferenceNumber"))
+                    ? $"HRV-{h.HarvestId:D4}"
+                    : GetStringProp(h.GetType(), h, "LotCode", "BatchCode", "ReferenceNumber")!,
+                string.IsNullOrWhiteSpace(GetStringProp(h.GetType(), h, "CropName", "Crop", "ProduceName"))
+                    ? "Produce"
+                    : GetStringProp(h.GetType(), h, "CropName", "Crop", "ProduceName")!,
+                h.QuantityKg,
+                GetStringProp(h.GetType(), h, "Grade", "QualityGrade") ?? "Grade A",
+                string.Equals(h.Status, "Approved", StringComparison.OrdinalIgnoreCase)
+            ))
+            .ToList();
+    }
+
+    static string NormalizeSkill(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "General";
+        var lower = raw.Trim().ToLowerInvariant();
+        if (lower.Contains("spray") || lower.Contains("pest")) return "Spraying";
+        if (lower.Contains("harvest") || lower.Contains("reap")) return "Harvesting";
+        if (lower.Contains("irrig") || lower.Contains("water") || lower.Contains("canal")) return "Irrigation";
+        if (lower.Contains("plant") || lower.Contains("seed") || lower.Contains("transplant")) return "Planting";
+        if (lower.Contains("pack") || lower.Contains("sort") || lower.Contains("grade")) return "Packing";
+        if (lower.Contains("driv") || lower.Contains("hauling") || lower.Contains("transport")) return "Driving";
+        return "General";
+    }
+
+    bool IsInSelectedPeriod(DateTime date)
+    {
+        if (selectedPeriod == "all") return true;
+        var d = date.Date;
+        var today = DateTime.Today;
+
+        return selectedPeriod switch
+        {
+            "today" => d == today,
+            "week" => GetWeekStart(d) == GetWeekStart(today),
+            "year" => d.Year == today.Year,
+            _ => d.Year == today.Year && d.Month == today.Month,
+        };
+    }
+
+    static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Monday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
 
     // ---------- COMPUTED ----------
-    List<AssignRec> OpenAssignments => assignments.OrderByDescending(a => a.Assigned).ToList();
-    List<WorkLog> RecentLogs => workLogs.OrderByDescending(l => l.Date).ThenBy(l => l.Id).Take(6).ToList();
-    List<HarvestLot> PendingHarvests => harvests.Where(h => !h.Approved).ToList();
+    List<AssignRec> OpenAssignments => assignments
+        .OrderByDescending(a => a.Assigned)
+        .ToList();
+
+    List<WorkLogRec> PeriodLogs => workLogs
+        .Where(l => IsInSelectedPeriod(l.Date))
+        .OrderByDescending(l => l.Date)
+        .ToList();
+
+    List<WorkLogRec> RecentLogs => PeriodLogs.Take(6).ToList();
+
+    List<HarvestLot> PendingHarvests => harvests
+        .Where(h => !h.Approved && !string.Equals(h.Entity.Status, "Rejected", StringComparison.OrdinalIgnoreCase))
+        .ToList();
 
     List<DayAmt> LaborDays
     {
@@ -353,12 +692,11 @@
         }
     }
 
-    // Axis: minimum 4 (₱0-₱4), kung naay data i-round up sa 4,000
     double LaborMax
     {
         get
         {
-            var max = (double)LaborDays.Max(d => d.Amount);
+            var max = LaborDays.Count > 0 ? (double)LaborDays.Max(d => d.Amount) : 0;
             return max <= 4 ? 4 : Math.Ceiling(max / 4000) * 4000;
         }
     }
@@ -388,37 +726,110 @@
     {
         get
         {
-            var now = DateTime.Today;
-            var monthLogs = workLogs.Where(l => l.Date.Year == now.Year && l.Date.Month == now.Month).ToList();
-            var todayLogs = workLogs.Count(l => l.Date.Date == now);
+            var today = DateTime.Today;
+            var periodLogs = PeriodLogs;
+            var todayLogsCount = workLogs.Count(l => l.Date.Date == today);
+            var periodHours = periodLogs.Sum(l => l.Hours);
+            var periodCost = periodLogs.Sum(l => l.Cost);
 
             return new()
             {
                 new("ACTIVE WORKERS", workers.Count(w => w.Active).ToString(), workers.Count + " on record", "bi-person-workspace", ""),
-                new("HOURS LOGGED THIS MONTH", monthLogs.Sum(l => l.Hours).ToString(), todayLogs + (todayLogs == 1 ? " log today" : " logs today"), "bi-clock", "stat-icon-info"),
-                new("LABOR COST THIS MONTH", Peso(monthLogs.Sum(l => l.Cost)), "Based on logged work days", "bi-coin", "stat-icon-plain stat-icon-brown"),
-                new("HARVESTS AWAITING APPROVAL", PendingHarvests.Count.ToString(), harvests.Count + " harvest records", "bi-flower1", ""),
+                new($"HOURS LOGGED ({PeriodLabel.ToUpperInvariant()})", Qty(periodHours),
+                    todayLogsCount + (todayLogsCount == 1 ? " log today" : " logs today"), "bi-clock", "stat-icon-moss"),
+                new($"LABOR COST ({PeriodLabel.ToUpperInvariant()})", Peso(periodCost),
+                    "Based on logged work days", "bi-coin", "stat-icon-earth", periodCost > 0 ? "neg" : ""),
+                new("HARVESTS AWAITING APPROVAL", PendingHarvests.Count.ToString(),
+                    harvests.Count + " harvest records", "bi-flower1", "stat-icon-leaf", PendingHarvests.Count > 0 ? "pos" : ""),
             };
         }
     }
 
     // ---------- ACTIONS ----------
-    // TODO: i-save sa database ug i-log sa Audit Trail
-    void ApproveLog(int id)
+    async Task ApproveLogAsync(WorkLogRec log)
     {
-        var i = workLogs.FindIndex(l => l.Id == id);
-        if (i >= 0) workLogs[i] = workLogs[i] with { Status = "Approved" };
+        actionMessage = "";
+        if (log.Entity != null)
+        {
+            SetStringProp(log.Entity.GetType(), log.Entity, "Approved", "Status", "ApprovalStatus");
+            Db.Update(log.Entity);
+            await Db.SaveChangesAsync();
+        }
+        await LoadLaborHarvestDataAsync();
+        actionMessage = $"Approved work log for {log.Worker}.";
     }
 
-    void ApproveHarvest(int id)
+    async Task ApproveHarvestAsync(HarvestLot lot)
     {
-        var i = harvests.FindIndex(h => h.Id == id);
-        if (i >= 0) harvests[i] = harvests[i] with { Approved = true };
+        actionMessage = "";
+        lot.Entity.Status = "Approved";
+        Db.HarvestRecords.Update(lot.Entity);
+        await Db.SaveChangesAsync();
+        await LoadLaborHarvestDataAsync();
+        actionMessage = $"Approved harvest lot {lot.Lot} ({lot.Crop}).";
     }
 
     // ---------- HELPERS ----------
+    static long? GetLongProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && long.TryParse(p.GetValue(obj)?.ToString(), out var v)) return v;
+        }
+        return null;
+    }
+
+    static string? GetStringProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                var v = p.GetValue(obj)?.ToString();
+                if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            }
+        }
+        return null;
+    }
+
+    static void SetStringProp(Type t, object obj, string value, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.CanWrite && p.PropertyType == typeof(string))
+            {
+                p.SetValue(obj, value);
+                return;
+            }
+        }
+    }
+
+    static decimal GetDecimalProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && decimal.TryParse(p.GetValue(obj)?.ToString(), NumberStyles.Any, Inv, out var v)) return v;
+        }
+        return 0m;
+    }
+
+    static DateTime? GetDateProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.GetValue(obj) is DateTime dt) return dt;
+        }
+        return null;
+    }
+
     static string F(double d) => d.ToString("0.##", Inv);
     static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
+    static string Qty(decimal v) => v.ToString("#,##0.##", Inv);
 
     static string AxisLabel(double v) =>
         v >= 1000 ? "₱" + (v / 1000).ToString("0.#", Inv) + "K" : "₱" + v.ToString("0", Inv);

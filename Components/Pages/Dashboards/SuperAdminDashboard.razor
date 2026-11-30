@@ -1,236 +1,698 @@
 ﻿@page "/dashboard"
+@using System.Collections
+@using System.Globalization
+@using System.Reflection
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext DbContext
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
         <h2 class="dash-title">Dashboard</h2>
         <p class="text-muted mb-0 dash-sub">Platform-wide view of registered businesses, subscription revenue, synchronization, and system activity.</p>
     </div>
-    <span class="badge rounded-pill px-3 py-2 fw-semibold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
-        <i class="bi bi-broadcast me-1"></i> Platform Overview
-    </span>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="dashboard-filter-wrap">
+            <i class="bi bi-funnel dashboard-filter-icon"></i>
+            <select class="dashboard-filter-select" value="@selectedPeriod" @onchange="OnPeriodChanged" aria-label="Filter period">
+                <option value="all">All Time</option>
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="year">This Year</option>
+            </select>
+            <i class="bi bi-chevron-down dashboard-filter-caret"></i>
+        </div>
+
+        <span class="badge rounded-pill px-3 py-2 fw-semibold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
+            <i class="bi bi-broadcast me-1"></i> @PeriodLabel
+        </span>
+    </div>
 </div>
 
-<!-- STAT CARDS -->
-<div class="row g-3 mb-4">
-    @foreach (var s in stats)
-    {
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="stat-card h-100">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <span class="card-title">@s.Title</span>
-                    <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
-                </div>
-                <div class="mt-3">
-                    <div class="card-value">@s.Value</div>
-                    <div class="text-muted small mt-1 d-flex align-items-center gap-1">
-                        <i class="bi @s.NoteIcon" style="color: #1B5E34;"></i>
-                        <span>@s.Note</span>
+@if (isLoading)
+{
+    <div class="stat-card">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading platform overview...
+        </div>
+    </div>
+}
+else
+{
+    <!-- STAT CARDS -->
+    <div class="row g-3 mb-4">
+        @foreach (var s in stats)
+        {
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="stat-card h-100">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <span class="card-title">@s.Title</span>
+                        <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
+                    </div>
+                    <div class="mt-3">
+                        <div class="card-value">@s.Value</div>
+                        <div class="text-muted small mt-1 d-flex align-items-center gap-1">
+                            <i class="bi @s.NoteIcon" style="color: #1B5E34;"></i>
+                            <span>@s.Note</span>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
-    }
-</div>
-
-<!-- CHARTS -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-lg-8">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-2">
-                <div>
-                    <div class="panel-title">Recurring revenue by plan</div>
-                    <div class="panel-sub">Monthly amount per subscription plan</div>
-                </div>
-                <div class="stat-icon"><i class="bi bi-bar-chart-fill"></i></div>
-            </div>
-
-            <svg viewBox="0 0 640 300" class="w-100" style="max-height:320px" role="img" aria-label="Recurring revenue by plan">
-                <defs>
-                    <linearGradient id="agriBarGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#1B5E34" />
-                        <stop offset="100%" stop-color="#0A2B1D" />
-                    </linearGradient>
-                </defs>
-
-                @for (int i = 0; i <= 4; i++)
-                {
-                    var y = 20 + i * 60;
-                    <g>
-                        <line x1="50" x2="630" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="3 4" />
-                        <text x="40" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@((16 - i * 4))k</text>
-                    </g>
-                }
-                @for (int i = 0; i < revenue.Count; i++)
-                {
-                    var r = revenue[i];
-                    var h = r.Amount / 16000.0 * 240;
-                    var x = 70 + i * 140;
-                    var barY = 260 - h;
-                    <g>
-                        <rect x="@x" y="@barY.ToString("0.##")" width="110" height="@h.ToString("0.##")" rx="8" fill="url(#agriBarGrad)" />
-                        <text x="@(x + 55)" y="@((barY - 6).ToString("0.##"))" text-anchor="middle" font-size="11" font-weight="700" fill="#0A2B1D">₱@((r.Amount / 1000.0).ToString("0.#"))k</text>
-                        <text x="@(x + 55)" y="282" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">@r.Plan</text>
-                    </g>
-                }
-            </svg>
-        </div>
+        }
     </div>
 
-    <div class="col-12 col-lg-4">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-1">
-                <div>
-                    <div class="panel-title">Tenant status</div>
-                    <div class="panel-sub">Distribution of registered businesses</div>
+    <!-- CHARTS -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-8">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <div class="panel-title">Recurring revenue by plan</div>
+                        <div class="panel-sub">Monthly amount per subscription plan · @PeriodLabel</div>
+                    </div>
+                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart-fill"></i></div>
                 </div>
-                <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
-            </div>
 
-            <div class="d-flex justify-content-center my-3">
-                <svg viewBox="0 0 200 200" width="210" height="210" role="img" aria-label="Tenant status">
-                    @{ double offset = 0; }
-                    @foreach (var t in tenantStatus)
+                <svg viewBox="0 0 640 300" class="w-100" style="max-height:320px" role="img" aria-label="Recurring revenue by plan">
+                    <defs>
+                        <linearGradient id="agriBarGrad" x1="0" y1="1" x2="0" y2="0">
+                            <stop offset="0%" stop-color="#1B5E34" />
+                            <stop offset="100%" stop-color="#78BE3F" />
+                        </linearGradient>
+                    </defs>
+
+                    @for (int i = 0; i <= 4; i++)
                     {
-                        var len = t.Count / (double)tenantTotal * circ;
-                        <circle cx="100" cy="100" r="@radius" fill="none" stroke="@t.Color" stroke-width="28"
-                                stroke-dasharray="@((len - 3).ToString("0.##")) @((circ - len + 3).ToString("0.##"))"
-                                stroke-dashoffset="@((-offset).ToString("0.##"))"
-                                transform="rotate(-90 100 100)" />
-                        offset += len;
+                        var y = 20 + i * 60;
+                        var val = BarAxisMax / 4.0 * (4 - i);
+                        <g>
+                            <line x1="56" x2="630" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="3 4" />
+                            <text x="46" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@AxisLabel(val)</text>
+                        </g>
                     }
-                    <text x="100" y="96" text-anchor="middle" font-size="24" font-weight="800" fill="#0A2B1D">@tenantTotal</text>
-                    <text x="100" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#64748B">TOTAL TENANTS</text>
+
+                    @for (int i = 0; i < revenue.Count; i++)
+                    {
+                        var r = revenue[i];
+                        var slot = 574.0 / Math.Max(revenue.Count, 1);
+                        var bw = Math.Min(110.0, slot * 0.72);
+                        var x = 56 + i * slot + (slot - bw) / 2.0;
+                        var h = BarAxisMax > 0 ? Math.Min((double)r.Amount / BarAxisMax * 240.0, 240.0) : 0;
+                        var barY = 260 - h;
+                        <g>
+                            @if (h > 0)
+                            {
+                                <rect x="@F(x)" y="@F(barY)" width="@F(bw)" height="@F(h)" rx="8" fill="url(#agriBarGrad)" />
+                            }
+                            @((MarkupString)$"<text x=\"{F(x + bw / 2.0)}\" y=\"{F(Math.Max(14, barY - 6))}\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"700\" fill=\"#0A2B1D\">{ShortPeso(r.Amount)}</text>")
+                            <text x="@F(x + bw / 2.0)" y="282" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">@r.Plan</text>
+                        </g>
+                    }
                 </svg>
             </div>
-
-            <div class="d-flex justify-content-center gap-3 small text-muted flex-wrap">
-                @foreach (var t in tenantStatus)
-                {
-                    <span class="fw-medium"><span class="legend-dot" style="background:@t.Color"></span>@t.Label · <strong class="text-dark">@t.Count</strong></span>
-                }
-            </div>
         </div>
-    </div>
-</div>
 
-<!-- TABLES -->
-<div class="row g-3">
-    <div class="col-12 col-lg-5">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-2">
-                <div>
-                    <div class="panel-title">Synchronization status monitoring</div>
-                    <div class="panel-sub">Tenants flagged as pending or offline</div>
+        <div class="col-12 col-lg-4">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                        <div class="panel-title">Tenant status</div>
+                        <div class="panel-sub">Distribution of registered businesses · @PeriodLabel</div>
+                    </div>
+                    <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
                 </div>
-                <div class="stat-icon stat-icon-warn"><i class="bi bi-cloud-slash-fill"></i></div>
-            </div>
-            <div class="table-responsive">
-                <table class="table dash-table align-middle mb-0">
-                    <thead><tr><th>Business</th><th>Sync</th><th>Last sync</th></tr></thead>
-                    <tbody>
-                    @foreach (var s in syncRows)
+
+                <div class="d-flex justify-content-center my-3">
+                    <svg viewBox="0 0 200 200" width="210" height="210" role="img" aria-label="Tenant status">
+                        @if (tenantTotal > 0)
+                        {
+                            double offset = 0;
+                            var activeSlices = tenantStatus.Where(t => t.Count > 0).ToList();
+                            @foreach (var t in activeSlices)
+                            {
+                                var len = t.Count / (double)tenantTotal * circ;
+                                var dash = activeSlices.Count == 1 ? len : Math.Max(len - 3, 0.5);
+                                <circle cx="100" cy="100" r="@radius" fill="none" stroke="@t.Color" stroke-width="28"
+                                        stroke-dasharray="@($"{F(dash)} {F(circ - dash)}")"
+                                        stroke-dashoffset="@F(-offset)"
+                                        transform="rotate(-90 100 100)" />
+                                offset += len;
+                            }
+                        }
+                        else
+                        {
+                            <circle cx="100" cy="100" r="@radius" fill="none" stroke="#E2ECE6" stroke-width="28" />
+                        }
+                        <text x="100" y="96" text-anchor="middle" font-size="24" font-weight="800" fill="#0A2B1D">@tenantTotal</text>
+                        <text x="100" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#64748B">TOTAL TENANTS</text>
+                    </svg>
+                </div>
+
+                <div class="d-flex justify-content-center gap-3 small text-muted flex-wrap">
+                    @foreach (var t in tenantStatus)
                     {
-                        <tr>
-                            <td class="fw-semibold text-dark">
-                                <i class="bi bi-building text-success me-2"></i>@s.Business
-                            </td>
-                            <td>
-                                <span class="pill @(s.Status == "Pending" ? "pill-warn" : "pill-danger")">
-                                    <i class="bi @(s.Status == "Pending" ? "bi-hourglass-split" : "bi-wifi-off") me-1"></i>@s.Status
-                                </span>
-                            </td>
-                            <td class="text-muted small">@s.LastSync</td>
-                        </tr>
+                        <span class="fw-medium"><span class="legend-dot" style="background:@t.Color"></span>@t.Label · <strong class="text-dark">@t.Count</strong></span>
                     }
-                    </tbody>
-                </table>
+                </div>
             </div>
         </div>
     </div>
 
-    <div class="col-12 col-lg-7">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-2">
-                <div>
-                    <div class="panel-title">System-wide audit logs</div>
-                    <div class="panel-sub">Latest platform activity</div>
+    <!-- TABLES -->
+    <div class="row g-3">
+        <div class="col-12 col-lg-5">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <div class="panel-title">Synchronization status monitoring</div>
+                        <div class="panel-sub">Tenants flagged as pending or offline</div>
+                    </div>
+                    <div class="stat-icon stat-icon-earth"><i class="bi bi-cloud-slash-fill"></i></div>
                 </div>
-                <div class="stat-icon"><i class="bi bi-shield-check"></i></div>
+                <div class="table-responsive">
+                    <table class="table dash-table align-middle mb-0">
+                        <thead><tr><th>Business</th><th>Sync</th><th>Last sync</th></tr></thead>
+                        <tbody>
+                            @foreach (var s in syncRows)
+                            {
+                                <tr>
+                                    <td class="fw-semibold text-dark">
+                                        <i class="bi bi-building text-success me-2"></i>@s.Business
+                                    </td>
+                                    <td>
+                                        <span class="pill @(s.Status == "Pending" ? "pill-warn" : "pill-danger")">
+                                            <i class="bi @(s.Status == "Pending" ? "bi-hourglass-split" : "bi-wifi-off") me-1"></i>@s.Status
+                                        </span>
+                                    </td>
+                                    <td class="text-muted small">@s.LastSync</td>
+                                </tr>
+                            }
+                            @if (syncRows.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="3" class="text-center text-muted py-4">
+                                        <i class="bi bi-check-circle-fill text-success me-1"></i> All registered businesses are synchronized.
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <div class="table-responsive">
-                <table class="table dash-table align-middle mb-0">
-                    <thead><tr><th>Actor</th><th>Action</th><th>Module</th><th>When</th></tr></thead>
-                    <tbody>
-                    @foreach (var a in auditRows)
-                    {
-                        <tr>
-                            <td class="fw-semibold text-dark">
-                                <i class="bi bi-person-circle text-muted me-2"></i>@a.Actor
-                            </td>
-                            <td>
-                                <span class="pill @GetActionPillClass(a.Action)">
-                                    <i class="bi @GetActionIcon(a.Action) me-1"></i>@a.Action
-                                </span>
-                            </td>
-                            <td class="text-dark">@a.Module</td>
-                            <td class="text-nowrap text-muted small">@a.When</td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
+        </div>
+
+        <div class="col-12 col-lg-7">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <div class="panel-title">System-wide audit logs</div>
+                        <div class="panel-sub">Platform activity · @PeriodLabel</div>
+                    </div>
+                    <div class="stat-icon"><i class="bi bi-shield-check"></i></div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table dash-table align-middle mb-0">
+                        <thead><tr><th>Actor</th><th>Business</th><th>Action</th><th>Module</th><th>When</th></tr></thead>
+                        <tbody>
+                            @foreach (var a in auditRows)
+                            {
+                                <tr>
+                                    <td class="fw-semibold text-dark">
+                                        <i class="bi bi-person-circle text-muted me-2"></i>@a.Actor
+                                    </td>
+                                    <td class="text-dark fw-medium">@a.Business</td>
+                                    <td>
+                                        <span class="pill @GetActionPillClass(a.Action)">
+                                            <i class="bi @GetActionIcon(a.Action) me-1"></i>@a.Action
+                                        </span>
+                                    </td>
+                                    <td class="text-dark">@a.Module</td>
+                                    <td class="text-nowrap text-muted small">@a.When</td>
+                                </tr>
+                            }
+                            @if (auditRows.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="5" class="text-center text-muted py-4">No platform activity recorded for @PeriodLabel.ToLowerInvariant().</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
-</div>
+}
 
 @code {
     record Stat(string Title, string Value, string Note, string Icon, string IconClass, string NoteIcon);
-    record Rev(string Plan, int Amount);
+    record Rev(string Plan, decimal Amount);
     record TenantSlice(string Label, int Count, string Color);
     record SyncRow(string Business, string Status, string LastSync);
-    record AuditRow(string Actor, string Action, string Module, string When);
+    record AuditRow(string Actor, string Business, string Action, string Module, string When, DateTime SortDate);
 
-    // Temporary prototype data
-    readonly List<Stat> stats = new()
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    const double radius = 70;
+    static readonly double circ = 2 * Math.PI * radius;
+
+    string selectedPeriod = "all";
+    bool isLoading = true;
+
+    string PeriodLabel => selectedPeriod switch
     {
-        new("REGISTERED BUSINESSES", "5", "3 active · 1 on trial", "bi-buildings-fill", "", "bi-check-circle-fill"),
-        new("ACTIVE SUBSCRIPTIONS", "3", "5 total records", "bi-credit-card-2-front-fill", "", "bi-layers-fill"),
-        new("MONTHLY RECURRING REVENUE", "₱31,995.00", "Across all subscribed tenants", "bi-cash-stack", "", "bi-arrow-up-right-circle-fill"),
-        new("SYNC ATTENTION", "3", "Tenants not fully synchronized", "bi-arrow-repeat", "stat-icon-warn", "bi-exclamation-circle-fill"),
+        "today" => "Today",
+        "week" => "This Week",
+        "month" => "This Month",
+        "year" => "This Year",
+        _ => "All Time"
     };
 
-    readonly List<Rev> revenue = new()
-    {
-        new("Growth", 4000),
-        new("Cooperative Custom", 15000),
-        new("Enterprise", 10000),
-        new("Starter", 3000),
-    };
+    List<Business> allBusinesses = new();
+    List<User> allUsers = new();
+    List<Branch> allBranches = new();
+    List<SubscriptionPlan> allPlans = new();
+    List<Subscription> allSubs = new();
+    List<object> allRawAudits = new();
+    List<SalesOrder> recentOrders = new();
+    List<Expense> recentExpenses = new();
+    List<HarvestRecord> recentHarvests = new();
 
-    // Harmonized Deep Forest, Emerald, and Sage Donut Palette
-    readonly List<TenantSlice> tenantStatus = new()
-    {
-        new("Active", 3, "#1B5E34"),
-        new("Trial", 1, "#2E8B57"),
-        new("Suspended", 1, "#94A89C"),
-    };
+    List<Stat> stats = new();
+    List<Rev> revenue = new();
+    List<TenantSlice> tenantStatus = new();
+    List<SyncRow> syncRows = new();
+    List<AuditRow> auditRows = new();
 
-    readonly List<SyncRow> syncRows = new()
-    {
-        new("Sunrise Rice Farmers Coop", "Pending", "Oct 22, 2026, 11:05 PM"),
-        new("Green Valley Farms", "Offline", "Oct 18, 2026, 5:20 PM"),
-        new("Bicol River Organic Growers", "Offline", "Sep 30, 2026, 7:00 PM"),
-    };
+    int tenantTotal => tenantStatus.Sum(t => t.Count);
 
-    readonly List<AuditRow> auditRows = new()
+    double BarAxisMax
     {
-        new("Paolo Gutierrez", "Payment", "Payments & Collections", "Oct 22, 2026"),
-        new("Allan Mercado", "Update", "Stock Movements", "Oct 22, 2026"),
-        new("Ramon Delos Santos", "Create", "Work Assignments", "Oct 21, 2026"),
-        new("Andres B. Cruz", "Login", "Platform", "Oct 21, 2026"),
-        new("Marilou Pangan", "Create", "Harvest Recording", "Oct 20, 2026"),
-        new("Cristina Yabut", "Create", "Stock Receiving", "Oct 20, 2026"),
-    };
+        get
+        {
+            var max = revenue.Count > 0 ? (double)revenue.Max(r => r.Amount) : 0;
+            if (max <= 0) return 16000;
+            var step = 4000.0;
+            return Math.Ceiling(max / (step * 4)) * (step * 4);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadPlatformDataAsync();
+            RecalculateDashboard();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    async Task OnPeriodChanged(ChangeEventArgs e)
+    {
+        selectedPeriod = e.Value?.ToString() ?? "all";
+        RecalculateDashboard();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    bool IsInSelectedPeriod(DateTime dt)
+    {
+        if (selectedPeriod == "all") return true;
+        var d = dt.Date;
+        var today = DateTime.Today;
+        return selectedPeriod switch
+        {
+            "today" => d == today,
+            "week" => GetWeekStart(d) == GetWeekStart(today),
+            "month" => d.Year == today.Year && d.Month == today.Month,
+            "year" => d.Year == today.Year,
+            _ => true
+        };
+    }
+
+    static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Monday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
+
+    async Task LoadPlatformDataAsync()
+    {
+        allBusinesses = await DbContext.Businesses.AsNoTracking().ToListAsync();
+        allUsers = await DbContext.Users.AsNoTracking().ToListAsync();
+        allBranches = await DbContext.Branches.AsNoTracking().ToListAsync();
+
+        var planSetProp = DbContext.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("SubscriptionPlans", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("Plans", StringComparison.OrdinalIgnoreCase));
+        if (planSetProp?.GetValue(DbContext) is IQueryable planQuery)
+            allPlans = await planQuery.Cast<SubscriptionPlan>().Where(p => !p.IsArchived).ToListAsync();
+
+        var subSetProp = DbContext.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("Subscriptions", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("TenantSubscriptions", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("BusinessSubscriptions", StringComparison.OrdinalIgnoreCase));
+        if (subSetProp?.GetValue(DbContext) is IQueryable subQuery)
+            allSubs = await subQuery.Cast<Subscription>().ToListAsync();
+
+        var auditProp = DbContext.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("SystemLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("AuditLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("ActivityLogs", StringComparison.OrdinalIgnoreCase));
+        if (auditProp?.GetValue(DbContext) is IQueryable auditQuery)
+            allRawAudits = await auditQuery.Cast<object>().ToListAsync();
+
+        recentOrders = await DbContext.SalesOrders.AsNoTracking().OrderByDescending(s => s.SaleDate).Take(50).ToListAsync();
+        recentExpenses = await DbContext.Expenses.AsNoTracking().OrderByDescending(e => e.ExpenseDate).Take(50).ToListAsync();
+        recentHarvests = await DbContext.HarvestRecords.AsNoTracking().OrderByDescending(h => h.HarvestDate).Take(50).ToListAsync();
+    }
+
+    void RecalculateDashboard()
+    {
+        var userLookup = allUsers.ToDictionary(
+            u => u.UserId,
+            u =>
+            {
+                var full = $"{u.FName} {u.LName}".Trim();
+                return string.IsNullOrWhiteSpace(full) ? (string.IsNullOrWhiteSpace(u.Email) ? $"User #{u.UserId}" : u.Email) : full;
+            });
+
+        // Filter registered businesses by RegisteredAt for the selected period
+        var filteredBusinesses = selectedPeriod == "all"
+            ? allBusinesses
+            : allBusinesses.Where(b => IsInSelectedPeriod(b.RegisteredAt)).ToList();
+
+        // 1. Tenant Status Distribution
+        int activeBizCount = 0;
+        int trialBizCount = 0;
+        int suspendedBizCount = 0;
+
+        foreach (var b in filteredBusinesses)
+        {
+            var statusRaw = (b.Status ?? "").Trim().ToLowerInvariant();
+            if (b.IsArchived || statusRaw.Contains("suspend") || statusRaw.Contains("inactive") || statusRaw.Contains("cancel") || statusRaw.Contains("expired"))
+                suspendedBizCount++;
+            else if (statusRaw.Contains("trial"))
+                trialBizCount++;
+            else
+                activeBizCount++;
+        }
+
+        tenantStatus = new()
+        {
+            new("Active", activeBizCount, "#1B5E34"),
+            new("Trial", trialBizCount, "#78BE3F"),
+            new("Suspended", suspendedBizCount, "#5C3A1E"),
+        };
+
+        // 2. Subscription Plans lookup (PlanId, Name, Price)
+        var planNamesById = new Dictionary<int, string>();
+        var planPricesById = new Dictionary<int, decimal>();
+        var planPricesByName = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        var planRevMap = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var pl in allPlans)
+        {
+            if (!string.IsNullOrWhiteSpace(pl.Name))
+            {
+                var pName = pl.Name.Trim();
+                planNamesById[pl.PlanId] = pName;
+                if (pl.Price > 0)
+                {
+                    planPricesById[pl.PlanId] = pl.Price;
+                    planPricesByName[pName] = pl.Price;
+                }
+                planRevMap.TryAdd(pName, 0m);
+            }
+        }
+
+        // 3. Subscriptions & Recurring Revenue by Plan
+        // Filter by RenewalDate when a period other than All Time is chosen
+        var subsInPeriod = selectedPeriod == "all"
+            ? allSubs
+            : allSubs.Where(sub => sub.RenewalDate != default && IsInSelectedPeriod(sub.RenewalDate)).ToList();
+
+        int activeSubCount = 0;
+        int totalSubRecords = subsInPeriod.Count;
+        decimal mrrTotal = 0m;
+
+        foreach (var sub in subsInPeriod)
+        {
+            var subStatus = (sub.Status ?? "").Trim().ToLowerInvariant();
+            var payStatus = (sub.PaymentStatus ?? "").Trim().ToLowerInvariant();
+            var isValidPayment = !payStatus.Contains("fail") && !payStatus.Contains("unpaid") && !payStatus.Contains("void");
+            var isActiveSub = !subStatus.Contains("cancel")
+                && !subStatus.Contains("expire")
+                && !subStatus.Contains("suspend")
+                && !subStatus.Contains("inactive")
+                && isValidPayment;
+
+            var pName = planNamesById.TryGetValue(sub.SubscriptionPlanId, out var mappedName)
+                ? mappedName
+                : "Standard Plan";
+
+            var amount = sub.Amount;
+            if (amount <= 0 && planPricesById.TryGetValue(sub.SubscriptionPlanId, out var mappedPrice))
+                amount = mappedPrice;
+            if (amount <= 0 && planPricesByName.TryGetValue(pName, out var namePrice))
+                amount = namePrice;
+
+            var cycle = (sub.Cycle ?? "monthly").Trim().ToLowerInvariant();
+            if (cycle.Contains("year") || cycle.Contains("annual"))
+                amount = Math.Round(amount / 12m, 2);
+
+            if (isActiveSub)
+            {
+                activeSubCount++;
+                mrrTotal += amount;
+                planRevMap[pName] = planRevMap.GetValueOrDefault(pName, 0m) + amount;
+            }
+            else
+            {
+                planRevMap.TryAdd(pName, 0m);
+            }
+        }
+
+        if (planRevMap.Count == 0)
+        {
+            planRevMap["Starter"] = 0m;
+            planRevMap["Growth"] = 0m;
+            planRevMap["Enterprise"] = 0m;
+        }
+
+        revenue = planRevMap
+            .Select(kv => new Rev(kv.Key, kv.Value))
+            .OrderBy(r => r.Plan)
+            .ToList();
+
+        // 4. Synchronization Status Monitoring
+        var pendingOrOffline = new List<SyncRow>();
+        foreach (var b in filteredBusinesses.Where(x => !x.IsArchived))
+        {
+            var syncRaw = (b.SyncStatus ?? "").Trim();
+            string? flaggedStatus = null;
+
+            if (syncRaw.Contains("pending", StringComparison.OrdinalIgnoreCase))
+                flaggedStatus = "Pending";
+            else if (syncRaw.Contains("offline", StringComparison.OrdinalIgnoreCase)
+                  || syncRaw.Contains("fail", StringComparison.OrdinalIgnoreCase)
+                  || syncRaw.Contains("disconnect", StringComparison.OrdinalIgnoreCase))
+                flaggedStatus = "Offline";
+
+            if (flaggedStatus != null)
+            {
+                var bName = string.IsNullOrWhiteSpace(b.BusinessName) ? $"Business #{b.BusinessId}" : b.BusinessName.Trim();
+                var lastSyncLabel = b.RegisteredAt != default
+                    ? b.RegisteredAt.ToString("MMM d, yyyy", Inv)
+                    : "N/A";
+                pendingOrOffline.Add(new SyncRow(bName, flaggedStatus, lastSyncLabel));
+            }
+        }
+
+        syncRows = pendingOrOffline
+            .OrderBy(s => s.Status == "Offline" ? 0 : 1)
+            .ThenBy(s => s.Business)
+            .Take(6)
+            .ToList();
+
+        // 5. KPI Stat Cards
+        var regNotes = new List<string> { $"{activeBizCount} active" };
+        if (trialBizCount > 0) regNotes.Add($"{trialBizCount} on trial");
+        if (suspendedBizCount > 0) regNotes.Add($"{suspendedBizCount} suspended");
+
+        stats = new()
+        {
+            new("REGISTERED BUSINESSES",
+                filteredBusinesses.Count.ToString("N0", Inv),
+                string.Join(" · ", regNotes),
+                "bi-buildings-fill",
+                "",
+                "bi-check-circle-fill"),
+
+            new("ACTIVE SUBSCRIPTIONS",
+                activeSubCount.ToString("N0", Inv),
+                $"{totalSubRecords} records · {PeriodLabel}",
+                "bi-credit-card-2-front-fill",
+                "",
+                "bi-layers-fill"),
+
+            new("MONTHLY RECURRING REVENUE",
+                "₱" + mrrTotal.ToString("N2", Inv),
+                $"Subscribed plans · {PeriodLabel}",
+                "bi-cash-stack",
+                "",
+                "bi-arrow-up-right-circle-fill"),
+
+            new("SYNC ATTENTION",
+                pendingOrOffline.Count.ToString("N0", Inv),
+                pendingOrOffline.Count == 0 ? "All tenants synchronized" : "Tenants not fully synchronized",
+                "bi-arrow-repeat",
+                pendingOrOffline.Count > 0 ? "stat-icon-warn" : "",
+                pendingOrOffline.Count > 0 ? "bi-exclamation-circle-fill" : "bi-check-circle-fill"),
+        };
+
+        // 6. System-wide Audit Logs
+        var bizById = allBusinesses.ToDictionary(
+            b => b.BusinessId,
+            b => string.IsNullOrWhiteSpace(b.BusinessName) ? $"Business #{b.BusinessId}" : b.BusinessName.Trim());
+
+        var branchToBizId = allBranches.ToDictionary(br => br.BranchId, br => br.BusinessId);
+        var collectedAudits = new List<AuditRow>();
+
+        if (allRawAudits.Count > 0)
+        {
+            foreach (var item in allRawAudits)
+            {
+                var at = item.GetType();
+                var whenDt = GetDateProp(at, item, "Timestamp", "CreatedAt", "DateCreated", "LogDate") ?? DateTime.Now;
+                if (!IsInSelectedPeriod(whenDt)) continue;
+
+                var uId = GetLongProp(at, item, "UserId", "ActorUserId", "CreatedByUserId") ?? 0;
+                var bId = GetLongProp(at, item, "BusinessId", "TenantId") ?? 0;
+
+                if (bId == 0)
+                {
+                    var branchId = GetLongProp(at, item, "BranchId") ?? 0;
+                    if (branchId > 0 && branchToBizId.TryGetValue(branchId, out var mappedBizId))
+                        bId = mappedBizId;
+                }
+
+                var actor = GetStringProp(at, item, "ActorName", "UserName", "Actor", "CreatedByName")
+                    ?? (uId > 0 && userLookup.TryGetValue(uId, out var uName) ? uName : "Platform User");
+                var bizName = bId > 0 && bizById.TryGetValue(bId, out var bn) ? bn : "Platform";
+                var action = NormalizeAuditAction(GetStringProp(at, item, "Action", "ActionType", "EventType") ?? "Update");
+                var module = GetStringProp(at, item, "Module", "EntityName", "Category") ?? "Platform";
+
+                collectedAudits.Add(new AuditRow(actor, bizName, action, module, whenDt.ToString("MMM d, yyyy", Inv), whenDt));
+            }
+        }
+        else
+        {
+            foreach (var s in recentOrders.Where(x => IsInSelectedPeriod(x.SaleDate)).Take(4))
+            {
+                var st = s.GetType();
+                var uId = GetLongProp(st, s, "CreatedByUserId", "UserId", "CashierId") ?? 0;
+                var bId = GetLongProp(st, s, "BusinessId", "TenantId") ?? 0;
+                if (bId == 0)
+                {
+                    var branchId = GetLongProp(st, s, "BranchId") ?? 0;
+                    if (branchId > 0 && branchToBizId.TryGetValue(branchId, out var mappedBizId))
+                        bId = mappedBizId;
+                }
+
+                var actor = GetStringProp(st, s, "CashierName", "CreatedByName", "CustomerName")
+                    ?? (uId > 0 && userLookup.TryGetValue(uId, out var uName) ? uName : "Tenant Cashier");
+                var bizName = bId > 0 && bizById.TryGetValue(bId, out var bn) ? bn : "Platform";
+
+                collectedAudits.Add(new AuditRow(
+                    actor,
+                    bizName,
+                    s.AmountPaid > 0 ? "Payment" : "Create",
+                    s.AmountPaid > 0 ? "Payments & Collections" : "Sales Orders",
+                    s.SaleDate.ToString("MMM d, yyyy", Inv),
+                    s.SaleDate));
+            }
+
+            foreach (var e in recentExpenses.Where(x => IsInSelectedPeriod(x.ExpenseDate)).Take(3))
+            {
+                var et = e.GetType();
+                var bId = GetLongProp(et, e, "BusinessId", "TenantId") ?? 0;
+                if (bId == 0)
+                {
+                    var branchId = GetLongProp(et, e, "BranchId") ?? 0;
+                    if (branchId > 0 && branchToBizId.TryGetValue(branchId, out var mappedBizId))
+                        bId = mappedBizId;
+                }
+
+                var bizName = bId > 0 && bizById.TryGetValue(bId, out var bn) ? bn : "Platform";
+
+                collectedAudits.Add(new AuditRow(
+                    "Tenant Finance",
+                    bizName,
+                    e.IsArchived ? "Update" : "Create",
+                    "Expenses",
+                    e.ExpenseDate.ToString("MMM d, yyyy", Inv),
+                    e.ExpenseDate));
+            }
+
+            foreach (var h in recentHarvests.Where(x => IsInSelectedPeriod(x.HarvestDate)).Take(3))
+            {
+                var ht = h.GetType();
+                var bId = GetLongProp(ht, h, "BusinessId", "TenantId") ?? 0;
+                if (bId == 0)
+                {
+                    var branchId = GetLongProp(ht, h, "BranchId", "FarmBranchId") ?? 0;
+                    if (branchId > 0 && branchToBizId.TryGetValue(branchId, out var mappedBizId))
+                        bId = mappedBizId;
+                }
+
+                var actor = !string.IsNullOrWhiteSpace(h.RecordedBy) ? h.RecordedBy.Trim() : "Farm Staff";
+                var bizName = bId > 0 && bizById.TryGetValue(bId, out var bn) ? bn : "Platform";
+
+                collectedAudits.Add(new AuditRow(
+                    actor,
+                    bizName,
+                    "Create",
+                    "Harvest Recording",
+                    h.HarvestDate.ToString("MMM d, yyyy", Inv),
+                    h.HarvestDate));
+            }
+
+            foreach (var u in allUsers.Where(x => IsInSelectedPeriod(x.CreatedAt)).Take(3))
+            {
+                var full = $"{u.FName} {u.LName}".Trim();
+                var bizName = u.BusinessId.HasValue && bizById.TryGetValue(u.BusinessId.Value, out var bn)
+                    ? bn
+                    : "Platform";
+
+                collectedAudits.Add(new AuditRow(
+                    string.IsNullOrWhiteSpace(full) ? (string.IsNullOrWhiteSpace(u.Email) ? $"User #{u.UserId}" : u.Email) : full,
+                    bizName,
+                    "Create",
+                    "Users",
+                    u.CreatedAt.ToString("MMM d, yyyy", Inv),
+                    u.CreatedAt));
+            }
+        }
+
+        auditRows = collectedAudits
+            .OrderByDescending(a => a.SortDate)
+            .Take(6)
+            .ToList();
+    }
+
+    static string NormalizeAuditAction(string raw)
+    {
+        if (raw.Contains("pay", StringComparison.OrdinalIgnoreCase)) return "Payment";
+        if (raw.Contains("create", StringComparison.OrdinalIgnoreCase) || raw.Contains("add", StringComparison.OrdinalIgnoreCase)) return "Create";
+        if (raw.Contains("login", StringComparison.OrdinalIgnoreCase) || raw.Contains("sign", StringComparison.OrdinalIgnoreCase)) return "Login";
+        return "Update";
+    }
 
     private string GetActionPillClass(string action) => action switch
     {
@@ -249,7 +711,42 @@
         _ => "bi-dot"
     };
 
-    const double radius = 70;
-    static readonly double circ = 2 * Math.PI * radius;
-    int tenantTotal => tenantStatus.Sum(t => t.Count);
+    // ---------- HELPERS ----------
+    static string F(double d) => d.ToString("0.##", Inv);
+    static string AxisLabel(double v) => v == 0 ? "₱0" : "₱" + (v / 1000.0).ToString("0.#", Inv) + "k";
+    static string ShortPeso(decimal v) => v >= 1000m ? "₱" + (v / 1000m).ToString("0.#", Inv) + "k" : "₱" + v.ToString("0", Inv);
+
+    static string? GetStringProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                var v = p.GetValue(obj)?.ToString();
+                if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            }
+        }
+        return null;
+    }
+
+    static long? GetLongProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && long.TryParse(p.GetValue(obj)?.ToString(), out var v)) return v;
+        }
+        return null;
+    }
+
+    static DateTime? GetDateProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.GetValue(obj) is DateTime dt) return dt;
+        }
+        return null;
+    }
 }

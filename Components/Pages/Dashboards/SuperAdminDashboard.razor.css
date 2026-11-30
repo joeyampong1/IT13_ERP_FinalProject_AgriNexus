@@ -62,6 +62,16 @@
     color: #D97706;
 }
 
+.stat-icon-leaf {
+    background: #EEF6E8;
+    color: #4E8D2A;
+}
+
+.stat-icon-earth {
+    background: #F5EFEA;
+    color: #7A5230;
+}
+
 .panel-title {
     font-weight: 700;
     font-size: 1.05rem;

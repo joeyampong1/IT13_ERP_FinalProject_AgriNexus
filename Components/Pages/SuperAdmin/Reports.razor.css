@@ -2,7 +2,6 @@
    SUPER ADMIN REPORTS - AGRINEXUS THEME
    ========================================= */
 
-/* Page Headers */
 .page-title {
     font-weight: 800;
     font-size: 2rem;
@@ -16,9 +15,181 @@
     color: #64748B;
 }
 
-/* =========================================
-   STAT CARDS & ICON BADGES
-   ========================================= */
+/* ---------- FILTERS & BUTTONS ---------- */
+.dashboard-filter-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    background-color: #FFFFFF;
+    border: 1px solid #DCE7E0;
+    border-radius: 12px;
+    box-shadow: 0 2px 6px rgba(10, 43, 29, 0.04);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+    .dashboard-filter-wrap:hover {
+        border-color: #78BE3F;
+        background-color: #F9FCF9;
+    }
+
+    .dashboard-filter-wrap:focus-within {
+        border-color: #1B5E34;
+        box-shadow: 0 0 0 3px rgba(120, 190, 63, 0.22);
+    }
+
+.dashboard-filter-icon {
+    position: absolute;
+    left: 0.85rem;
+    color: #1B5E34;
+    font-size: 0.85rem;
+    pointer-events: none;
+}
+
+.dashboard-filter-select {
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #0A2B1D;
+    font-size: 0.875rem;
+    font-weight: 600;
+    padding: 0.55rem 2.25rem 0.55rem 2.2rem;
+    cursor: pointer;
+    line-height: 1.25;
+}
+
+.dashboard-filter-caret {
+    position: absolute;
+    right: 0.8rem;
+    color: #475569;
+    font-size: 0.75rem;
+    pointer-events: none;
+}
+
+.btn-outline-lg {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    background: #FFFFFF;
+    border: 1px solid #D5E6DC;
+    border-radius: 12px;
+    padding: 0.55rem 1.15rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #0A2B1D;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+    .btn-outline-lg:hover {
+        background: #E8F3EC;
+        border-color: #1B5E34;
+        color: #1B5E34;
+    }
+
+.btn-generate {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: linear-gradient(135deg, #0A2B1D 0%, #1B5E34 100%);
+    color: #FFFFFF;
+    border: 0;
+    border-radius: 10px;
+    padding: 0.55rem 1rem;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+    .btn-generate:hover:not(:disabled) {
+        background: linear-gradient(135deg, #0D3826 0%, #227340 100%);
+    }
+
+    .btn-generate:disabled {
+        opacity: 0.75;
+        cursor: default;
+    }
+
+.btn-outline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #FFFFFF;
+    border: 1px solid #D5E6DC;
+    border-radius: 10px;
+    padding: 0.45rem 0.95rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #0A2B1D;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+    .btn-outline:hover {
+        background: #E8F3EC;
+        border-color: #1B5E34;
+        color: #1B5E34;
+    }
+
+/* ---------- GENERATOR PANEL ---------- */
+.gen-panel {
+    background: linear-gradient(to right, #FFFFFF, #F4F9F6);
+    border-left: 4px solid #1B5E34;
+}
+
+    .gen-panel .form-label {
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: #64748B;
+        margin-bottom: 0.3rem;
+    }
+
+    .gen-panel .form-control,
+    .gen-panel .form-select {
+        border: 1px solid #DCE7E0;
+        border-radius: 10px;
+        padding: 0.5rem 0.8rem;
+        font-size: 0.9rem;
+        color: #0A2B1D;
+        background-color: #FFFFFF;
+    }
+
+        .gen-panel .form-control:focus,
+        .gen-panel .form-select:focus {
+            border-color: #1B5E34;
+            box-shadow: 0 0 0 3px rgba(120, 190, 63, 0.2);
+        }
+
+.err {
+    color: #DC2626;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.dropdown-menu {
+    border-radius: 12px;
+    border: 1px solid #E2ECE6;
+    box-shadow: 0 10px 25px rgba(10, 43, 29, 0.08);
+    padding: 0.5rem;
+}
+
+.dropdown-item {
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: #0A2B1D;
+    transition: background 0.2s;
+}
+
+    .dropdown-item:hover {
+        background-color: #F4F8F5;
+    }
+
+/* ---------- STAT CARDS & MINI KPI ---------- */
 .stat-card {
     background-color: #FFFFFF;
     border: 1px solid #E2ECE6;
@@ -67,6 +238,19 @@
     color: #3D7320;
 }
 
+.card-box {
+    background: #FFFFFF;
+    border: 1px solid #E2ECE6;
+    border-radius: 16px;
+    padding: 1.4rem 1.5rem;
+    box-shadow: 0 2px 8px rgba(10, 43, 29, 0.04);
+}
+
+    .card-box.py-2:hover {
+        background: #F7FAF8;
+        border-color: #C6DFCE;
+    }
+
 .panel-title {
     font-weight: 700;
     font-size: 1.05rem;
@@ -91,157 +275,10 @@
     color: #7A5230 !important;
 }
 
-/* =========================================
-   FORM INPUTS, BUTTONS & DROPDOWNS
-   ========================================= */
-.form-control, .form-select, .filter-select {
-    border: 1.5px solid #DCE6E0;
-    border-radius: 10px;
-    padding: 0.6rem 1rem;
-    font-size: 0.9rem;
-    color: #0A2B1D;
-    box-shadow: none;
-    transition: all 0.2s ease;
-    background-color: #FFFFFF;
-}
-
-    .form-control:focus, .form-select:focus {
-        border-color: #1B5E34;
-        box-shadow: 0 0 0 3px rgba(27, 94, 52, 0.15);
-    }
-
-.filter-select {
-    appearance: none;
-    -webkit-appearance: none;
-    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231B5E34' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
-    background-repeat: no-repeat;
-    background-position: right center;
-    background-size: 1rem;
-    outline: none;
-    color: #0A2B1D;
-}
-
-.btn-agrinexus {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    background: linear-gradient(135deg, #0A2B1D 0%, #1B5E34 100%);
-    color: #FFFFFF;
-    border: 0;
-    border-radius: 10px;
-    padding: 0.62rem 1.25rem;
-    font-size: 0.9rem;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-    .btn-agrinexus:hover:not(:disabled) {
-        background: linear-gradient(135deg, #0D3826 0%, #227340 100%);
-        transform: translateY(-1px);
-    }
-
-    .btn-agrinexus:disabled {
-        opacity: 0.75;
-        cursor: default;
-    }
-
-.report-control {
-    height: 44px;
-    border-radius: 10px;
-    padding: 0.55rem 1rem;
-    font-size: 0.9rem;
-    display: flex;
-    align-items: center;
-}
-
-.btn-outline {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: #FFFFFF;
-    border: 1px solid #D5E6DC;
-    border-radius: 10px;
-    padding: 0.45rem 0.95rem;
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: #0A2B1D;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-    .btn-outline:hover {
-        background: #E8F3EC;
-        border-color: #1B5E34;
-        color: #1B5E34;
-    }
-
-input[type="checkbox"] {
-    accent-color: #1B5E34;
-    width: 1rem;
-    height: 1rem;
-    cursor: pointer;
-}
-
-.dropdown-menu {
-    border-radius: 12px;
-    border: 1px solid #E2ECE6;
-    box-shadow: 0 10px 25px rgba(10, 43, 29, 0.08);
-    padding: 0.5rem;
-}
-
-.dropdown-item {
-    border-radius: 8px;
-    padding: 0.5rem 0.75rem;
-    font-size: 0.9rem;
-    font-weight: 500;
-    color: #0A2B1D;
-    transition: background 0.2s;
-}
-
-    .dropdown-item:hover {
-        background-color: #F4F8F5;
-    }
-
-/* =========================================
-   CARDS & MINI KPI BAR
-   ========================================= */
-.card-box {
-    background: #FFFFFF;
-    border: 1px solid #E2ECE6;
-    border-radius: 16px;
-    padding: 1.4rem 1.5rem;
-    box-shadow: 0 2px 8px rgba(10, 43, 29, 0.04);
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-    .card-box.py-2 {
-        background: #FFFFFF;
-        border: 1px solid #E2ECE6;
-        transition: all 0.2s ease;
-    }
-
-        .card-box.py-2:hover {
-            background: #F7FAF8;
-            border-color: #C6DFCE;
-            transform: translateY(-1px);
-        }
-
-/* =========================================
-   CHARTS & SVG
-   ========================================= */
+/* ---------- CHARTS & PROGRESS BARS ---------- */
 svg text {
     font-family: 'Inter', sans-serif;
 }
-
-svg rect, svg circle, svg polyline {
-    transition: opacity 0.2s ease;
-}
-
-    svg rect:hover, svg circle:hover {
-        opacity: 0.85;
-        cursor: pointer;
-    }
 
 .legend-dot {
     display: inline-block;
@@ -252,9 +289,6 @@ svg rect, svg circle, svg polyline {
     vertical-align: middle;
 }
 
-/* =========================================
-   PROGRESS BARS (System Health)
-   ========================================= */
 .progress {
     background-color: #E8F3EC;
     border-radius: 10px;
@@ -263,12 +297,10 @@ svg rect, svg circle, svg polyline {
 
 .progress-bar {
     border-radius: 10px;
-    transition: width 1s ease-in-out;
+    transition: width 0.6s ease;
 }
 
-/* =========================================
-   TABLES
-   ========================================= */
+/* ---------- TABLE ---------- */
 .panel {
     background: #FFFFFF;
     border: 1px solid #E2ECE6;
@@ -319,19 +351,14 @@ svg rect, svg circle, svg polyline {
         vertical-align: middle;
     }
 
-    .data-table tbody tr {
-        transition: background 0.2s ease;
+    .data-table tbody tr:hover {
+        background-color: #F4F8F5;
     }
 
-        .data-table tbody tr:hover {
-            background-color: #F4F8F5;
-        }
+    .data-table tbody tr:last-child td {
+        border-bottom: none;
+    }
 
-        .data-table tbody tr:last-child td {
-            border-bottom: none;
-        }
-
-/* Badges / Pills */
 .pill {
     padding: 3px 12px;
     border-radius: 999px;
@@ -346,10 +373,25 @@ svg rect, svg circle, svg polyline {
     border: 1px solid #C6DFCE;
 }
 
-/* =========================================
-   TOAST ANIMATION
-   ========================================= */
+/* ---------- TOAST ---------- */
 .toast-note {
+    position: fixed;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    z-index: 3000;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 440px;
+    background: #FFFFFF;
+    border: 1px solid #C6DFCE;
+    border-left: 4px solid #1B5E34;
+    color: #1B5E34;
+    border-radius: 12px;
+    padding: 0.75rem 1.1rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    box-shadow: 0 10px 25px rgba(10, 43, 29, 0.15);
     animation: slideInRight 0.3s ease-out forwards;
 }
 
@@ -365,7 +407,6 @@ svg rect, svg circle, svg polyline {
     }
 }
 
-/* Responsive Fixes */
 @media (max-width: 768px) {
     .page-title {
         font-size: 1.5rem;
@@ -373,11 +414,5 @@ svg rect, svg circle, svg polyline {
 
     .stat-card .card-value {
         font-size: 1.5rem;
-    }
-
-    .card-box.py-2 {
-        flex-direction: column;
-        text-align: center;
-        gap: 4px;
     }
 }

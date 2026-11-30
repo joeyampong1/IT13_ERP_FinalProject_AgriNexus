@@ -1,0 +1,174 @@
+/* CSS for System Logs component */
+.page-title {
+    font-weight: 800;
+    font-size: 2rem;
+    letter-spacing: -0.5px;
+    color: #0A2B1D;
+    margin-bottom: .25rem;
+}
+
+.page-sub {
+    font-size: .95rem;
+}
+
+/* ---------- PAGINATION BUTTON ---------- */
+.btn-new {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: linear-gradient(135deg, #0A2B1D 0%, #1B5E34 100%);
+    color: #FFFFFF;
+    border: 0;
+    border-radius: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+    .btn-new:hover {
+        background: linear-gradient(135deg, #0D3826 0%, #227340 100%);
+    }
+
+/* ---------- TOOLBAR ---------- */
+.toolbar {
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+    flex-wrap: wrap;
+}
+
+.search-box {
+    position: relative;
+    width: 320px;
+    max-width: 100%;
+}
+
+    .search-box i {
+        position: absolute;
+        left: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #1B5E34;
+        font-size: .9rem;
+    }
+
+    .search-box input {
+        width: 100%;
+        padding: .55rem .9rem .55rem 2.4rem;
+        border: 1px solid #E2ECE6;
+        border-radius: 12px;
+        background: #FFFFFF;
+        color: #0A2B1D;
+        font-size: .9rem;
+        outline: none;
+    }
+
+        .search-box input:focus {
+            border-color: #1B5E34;
+            box-shadow: 0 0 0 0.2rem rgba(27, 94, 52, 0.15);
+        }
+
+/* ---------- TABLE ---------- */
+.panel {
+    background: #FFFFFF;
+    border: 1px solid #E2ECE6;
+    border-radius: 16px !important;
+    box-shadow: 0 2px 8px rgba(10, 43, 29, 0.04);
+    overflow: hidden;
+}
+
+.table-wrap {
+    overflow-x: auto;
+    border-radius: 16px;
+}
+
+.log-table {
+    font-size: .9rem;
+    margin-bottom: 0;
+}
+
+    .log-table thead th {
+        font-size: .7rem;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+        color: #64748B;
+        font-weight: 700;
+        padding: 1rem;
+        border-bottom: 1px solid #E2ECE6;
+        white-space: nowrap;
+        background-color: #F7FAF8;
+    }
+
+    .log-table td {
+        padding: .85rem 1rem;
+        border-color: #E2ECE6;
+        vertical-align: middle;
+        color: #0A2B1D;
+    }
+
+    .log-table tbody tr:hover td {
+        background: #F4F8F5;
+    }
+
+    .log-table tbody tr:last-child td {
+        border-bottom: 0;
+    }
+
+    .log-table .when {
+        white-space: nowrap;
+    }
+
+    .log-table .col-actor {
+        min-width: 150px;
+    }
+
+    .log-table .col-module {
+        min-width: 150px;
+    }
+
+    .log-table .record {
+        white-space: nowrap;
+        font-weight: 600;
+        color: #1B5E34;
+    }
+
+    .log-table .details {
+        color: #475569;
+        min-width: 280px;
+    }
+
+.sub {
+    font-size: .75rem;
+    color: #64748B;
+}
+
+/* ---------- PILLS ---------- */
+.pill {
+    display: inline-block;
+    padding: 2px 12px;
+    border-radius: 999px;
+    font-size: .72rem;
+    font-weight: 600;
+    background: #F1F5F9;
+    color: #475569;
+    border: 1px solid #E2E8F0;
+    white-space: nowrap;
+}
+
+.pill-green {
+    background: #E8F3EC;
+    color: #1B5E34;
+    border-color: #C6DFCE;
+}
+
+.pill-earth {
+    background: #F5EFEA;
+    color: #7A5230;
+    border-color: #E2D3C5;
+}
+
+.pill-red {
+    background: #FEE2E2;
+    color: #B91C1C;
+    border-color: #FECACA;
+}

@@ -1,217 +1,273 @@
 ﻿@page "/inventory-dashboard"
+@using System.Collections
 @using System.Globalization
-
-<!-- BUSINESS / BRANCH FILTER -->
-<div class="filter-bar mb-4">
-    <div class="filter-box">
-        <i class="bi bi-buildings"></i>
-        <span class="filter-label">BUSINESS</span>
-        <select class="filter-select" @bind="business" @bind:after="OnBusinessChanged">
-            @foreach (var b in BusinessNames)
-            {
-                <option value="@b">@b</option>
-            }
-        </select>
-    </div>
-
-    <div class="filter-box">
-        <i class="bi bi-shop"></i>
-        <span class="filter-label">BRANCH</span>
-        <select class="filter-select" @bind="branch">
-            @foreach (var b in CurrentBranches)
-            {
-                <option value="@b">@b</option>
-            }
-        </select>
-    </div>
-</div>
+@using System.Reflection
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext Db
+@inject AgriNexus.Services.AuthService Auth
+@inject NavigationManager Nav
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
         <h2 class="page-title">Inventory Dashboard</h2>
-        <p class="text-muted mb-0 page-sub">Stock position for seeds, fertilizers, tools, fuel and harvested produce across your branch.</p>
+        <p class="text-muted mb-0 page-sub">
+            <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · <strong>@branchName</strong> · stock position for seeds, fertilizers, tools, fuel and harvested produce.
+        </p>
     </div>
-    <div class="d-flex gap-2">
-        <a href="stock-movements" class="btn-outline-lg">Receive / issue stock</a>
-        <a href="inventory" class="btn-primary-lg">Manage items</a>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="dashboard-filter-wrap">
+            <i class="bi bi-funnel dashboard-filter-icon"></i>
+            <select class="dashboard-filter-select" value="@selectedPeriod" @onchange="OnPeriodChanged" aria-label="Filter period">
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="year">This Year</option>
+                <option value="all">All Time</option>
+            </select>
+            <i class="bi bi-chevron-down dashboard-filter-caret"></i>
+        </div>
+
+        <a href="stock" class="btn-outline-lg">
+            <i class="bi bi-arrow-left-right text-success"></i> Receive / issue stock
+        </a>
+        <a href="inventory" class="btn-primary-lg"><i class="bi bi-boxes"></i> Manage items</a>
     </div>
 </div>
 
-<!-- STAT CARDS -->
-<div class="row g-3 mb-4">
-    @foreach (var s in Stats)
-    {
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="stat-card h-100">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <span class="card-title">@s.Title</span>
-                    <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
-                </div>
-                <div class="mt-3">
-                    <div class="card-value">@s.Value</div>
-                    <div class="text-muted small mt-1">@s.Note</div>
+@if (isLoading)
+{
+    <div class="panel">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading inventory dashboard...
+        </div>
+    </div>
+}
+else
+{
+    <!-- STAT CARDS -->
+    <div class="row g-3 mb-4">
+        @foreach (var s in Stats)
+        {
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="stat-card h-100">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <span class="card-title">@s.Title</span>
+                        <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
+                    </div>
+                    <div class="mt-3">
+                        <div class="card-value @s.ValueClass">@s.Value</div>
+                        <div class="text-muted small mt-1">@s.Note</div>
+                    </div>
                 </div>
             </div>
-        </div>
-    }
-</div>
-
-<!-- CHARTS -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-lg-8">
-        <div class="card-box h-100">
-            <div class="panel-title">Quantity on hand by category</div>
-            <div class="panel-sub">Current balances</div>
-
-            <svg viewBox="0 0 640 300" class="w-100" role="img" aria-label="Quantity on hand by category">
-                @for (int i = 0; i <= 4; i++)
-                {
-                    var y = 20 + i * 60;
-                    var val = BarMax / 4 * (4 - i);
-                    <g>
-                        <line x1="56" x2="630" y1="@y" y2="@y" stroke="#E2E8F0" stroke-dasharray="3 4" />
-                        <text x="48" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@F(val)</text>
-                    </g>
-                }
-                @for (int i = 0; i < CategoryTotals.Count; i++)
-                {
-                    var c = CategoryTotals[i];
-                    var slot = 574.0 / CategoryTotals.Count;
-                    var bw = slot * 0.7;
-                    var x = 56 + i * slot + (slot - bw) / 2;
-                    var h = c.Qty <= 0 ? 0 : Math.Max(2, (double)c.Qty / BarMax * 240);
-                    <g>
-                        <rect x="@F(x)" y="@F(260 - h)" width="@F(bw)" height="@F(h)" rx="6" fill="#1F6B3B" />
-                        <text x="@F(x + bw / 2)" y="282" text-anchor="middle" font-size="12" fill="#475569">@c.Name.ToLowerInvariant()</text>
-                    </g>
-                }
-            </svg>
-        </div>
+        }
     </div>
 
-    <div class="col-12 col-lg-4">
-        <div class="card-box h-100">
-            <div class="panel-title">Inventory categories</div>
-            <div class="panel-sub">Share of item records</div>
+    <!-- CHARTS -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-8">
+            <div class="card-box h-100">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                        <div class="panel-title">Quantity on hand by category</div>
+                        <div class="panel-sub">Current balances (@branchName)</div>
+                    </div>
+                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart-fill"></i></div>
+                </div>
 
-            <div class="d-flex justify-content-center my-4">
-                <svg viewBox="0 0 200 200" width="240" height="240" role="img" aria-label="Inventory categories">
-                    @foreach (var seg in DonutSegments)
+                <svg viewBox="0 0 640 335" class="w-100 mt-2" style="max-height:350px" role="img" aria-label="Quantity on hand by category">
+                    <defs>
+                        <linearGradient id="invLeafBarGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#78BE3F" />
+                            <stop offset="100%" stop-color="#1B5E34" />
+                        </linearGradient>
+                    </defs>
+
+                    @for (int i = 0; i <= 4; i++)
                     {
-                        <circle cx="100" cy="100" r="@F(Radius)" fill="none" stroke="@seg.Color" stroke-width="32"
-                                stroke-dasharray="@seg.Dash" stroke-dashoffset="@seg.Offset"
-                                transform="rotate(-90 100 100)" />
+                        var y = 20 + i * 58;
+                        var val = BarMax / 4 * (4 - i);
+                        <g>
+                            <line x1="56" x2="630" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="3 4" />
+                            <text x="48" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@F(val)</text>
+                        </g>
+                    }
+                    @for (int i = 0; i < CategoryTotals.Count; i++)
+                    {
+                        var c = CategoryTotals[i];
+                        var slot = 574.0 / Math.Max(CategoryTotals.Count, 1);
+                        var bw = Math.Min(30.0, slot * 0.65);
+                        var x = 56 + i * slot + (slot - bw) / 2;
+                        var cx = x + bw / 2;
+                        var h = c.Qty <= 0 ? 0 : Math.Max(4, Math.Min((double)c.Qty / BarMax * 232, 232));
+                        var barY = 252 - h;
+                        <g>
+                            @if (h > 0)
+                            {
+                                <rect x="@F(x)" y="@F(barY)" width="@F(bw)" height="@F(h)" rx="6" fill="url(#invLeafBarGrad)" />
+                                @((MarkupString)$"<text x=\"{F(cx)}\" y=\"{F(barY - 5)}\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"#1B5E34\">{Qty(c.Qty)}</text>")
+                            }
+                            @((MarkupString)$"<text x=\"{F(cx)}\" y=\"268\" text-anchor=\"end\" transform=\"rotate(-35 {F(cx)} 268)\" font-size=\"10.5\" font-weight=\"600\" fill=\"#475569\">{ShortCat(c.Name)}</text>")
+                        </g>
                     }
                 </svg>
             </div>
-
-            <div class="d-flex justify-content-center gap-3 small text-muted flex-wrap">
-                @foreach (var c in CategoryTotals)
-                {
-                    <span><span class="legend-dot" style="background:@c.Color"></span>@c.Name</span>
-                }
-            </div>
         </div>
-    </div>
-</div>
 
-<!-- LOW STOCK + MOVEMENTS -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-lg-6">
-        <div class="panel h-100">
-            <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+        <div class="col-12 col-lg-4">
+            <div class="card-box h-100 d-flex flex-column justify-content-between">
                 <div>
-                    <div class="panel-title">Low-stock monitoring</div>
-                    <div class="panel-sub mb-0">Reorder these items soon</div>
+                    <div class="d-flex justify-content-between align-items-start mb-1">
+                        <div>
+                            <div class="panel-title">Inventory categories</div>
+                            <div class="panel-sub">Share of item records</div>
+                        </div>
+                        <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
+                    </div>
+
+                    <div class="d-flex justify-content-center my-3 position-relative">
+                        <svg viewBox="0 0 200 200" width="215" height="215" role="img" aria-label="Inventory categories">
+                            @if (items.Count > 0)
+                            {
+                                @foreach (var seg in DonutSegments)
+                                {
+                                    <circle cx="100" cy="100" r="@F(Radius)" fill="none" stroke="@seg.Color" stroke-width="28"
+                                            stroke-dasharray="@seg.Dash" stroke-dashoffset="@seg.Offset"
+                                            transform="rotate(-90 100 100)" />
+                                }
+                            }
+                            else
+                            {
+                                <circle cx="100" cy="100" r="@F(Radius)" fill="none" stroke="#E2ECE6" stroke-width="28" />
+                            }
+                        </svg>
+                        <div class="position-absolute top-50 start-50 translate-middle text-center" style="pointer-events:none;">
+                            <div class="fw-bolder" style="font-size: 1.25rem; color: #0A2B1D;">@items.Count</div>
+                            <div class="text-muted fw-semibold" style="font-size: 0.68rem;">TOTAL ITEMS</div>
+                        </div>
+                    </div>
                 </div>
-                <a href="inventory-reports" class="btn-pill">Inventory reports</a>
-            </div>
-            <div class="table-wrap">
-                <table class="table data-table align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th>Item</th>
-                            <th>Category</th>
-                            <th>On hand</th>
-                            <th>Reorder at</th>
-                            <th>Supplier</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var i in LowStock)
-                        {
-                            <tr>
-                                <td class="col-name">@i.Name</td>
-                                <td class="text-nowrap">@i.Category</td>
-                                <td class="text-nowrap">@Qty(i.OnHand) @i.Unit</td>
-                                <td class="text-nowrap reorder">@Qty(i.Reorder)</td>
-                                <td class="col-supplier">@i.Supplier</td>
-                            </tr>
-                        }
-                        @if (LowStock.Count == 0)
-                        {
-                            <tr><td colspan="5" class="text-center text-muted py-4">Nothing to reorder.</td></tr>
-                        }
-                    </tbody>
-                </table>
+
+                <div class="d-flex justify-content-center gap-3 small text-muted flex-wrap mt-2">
+                    @foreach (var c in CategoryTotals.Where(x => x.Records > 0))
+                    {
+                        <span class="fw-medium"><span class="legend-dot" style="background:@c.Color"></span>@c.Name (@c.Records)</span>
+                    }
+                    @if (items.Count == 0)
+                    {
+                        <span class="text-muted small">No category records yet.</span>
+                    }
+                </div>
             </div>
         </div>
     </div>
 
-    <div class="col-12 col-lg-6">
-        <div class="panel h-100">
-            <div class="panel-head d-flex justify-content-between align-items-start gap-2">
-                <div>
-                    <div class="panel-title">Recent stock movements</div>
-                    <div class="panel-sub mb-0">Receipts, issuances and adjustments</div>
+    <!-- LOW STOCK + MOVEMENTS -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-6">
+            <div class="panel h-100">
+                <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <div class="panel-title">Low-stock monitoring</div>
+                        <div class="panel-sub mb-0">Reorder these items soon · @branchName</div>
+                    </div>
+                    <a href="inventory" class="btn-pill"><i class="bi bi-boxes text-success me-1"></i>View inventory</a>
                 </div>
-                <a href="stock-movements" class="btn-pill">View history</a>
-            </div>
-            <div class="table-wrap">
-                <table class="table data-table align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th>Item</th>
-                            <th>Type</th>
-                            <th>Qty</th>
-                            <th>Date</th>
-                            <th>Reference</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var m in RecentMovements)
-                        {
+                <div class="table-wrap">
+                    <table class="table data-table align-middle mb-0">
+                        <thead>
                             <tr>
-                                <td class="col-move">@m.Item</td>
-                                <td><span class="pill @PillClass(m.Type)">@m.Type</span></td>
-                                <td class="text-nowrap">@Qty(m.Qty) @m.Unit</td>
-                                <td class="text-nowrap">@m.Date.ToString("MMM d, yyyy", Inv)</td>
-                                <td class="text-nowrap text-muted">@m.Ref</td>
+                                <th>Item</th>
+                                <th>Category</th>
+                                <th>On hand</th>
+                                <th>Reorder at</th>
+                                <th>Supplier</th>
                             </tr>
-                        }
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            @foreach (var i in LowStock)
+                            {
+                                <tr>
+                                    <td class="col-name fw-semibold">@i.Name</td>
+                                    <td class="text-nowrap">@i.Category</td>
+                                    <td class="text-nowrap neg fw-semibold">@Qty(i.OnHand) @i.Unit</td>
+                                    <td class="text-nowrap reorder fw-semibold">@Qty(i.Reorder)</td>
+                                    <td class="col-supplier text-muted">@i.Supplier</td>
+                                </tr>
+                            }
+                            @if (LowStock.Count == 0)
+                            {
+                                <tr><td colspan="5" class="text-center text-muted py-4">Nothing to reorder.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="panel h-100">
+                <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <div class="panel-title">Recent stock movements</div>
+                        <div class="panel-sub mb-0">Receipts, issuances and adjustments (@PeriodLabel)</div>
+                    </div>
+                    <a href="stock" class="btn-pill"><i class="bi bi-clock-history text-success me-1"></i>View history</a>
+                </div>
+                <div class="table-wrap">
+                    <table class="table data-table align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Item</th>
+                                <th>Type</th>
+                                <th>Qty</th>
+                                <th>Date</th>
+                                <th>Reference</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var m in RecentMovements)
+                            {
+                                <tr>
+                                    <td class="col-move fw-medium">@m.Item</td>
+                                    <td><span class="pill @PillClass(m.Type)">@m.Type</span></td>
+                                    <td class="text-nowrap fw-semibold">@Qty(m.Qty) @m.Unit</td>
+                                    <td class="text-nowrap text-muted">@m.Date.ToString("MMM d, yyyy", Inv)</td>
+                                    <td class="text-nowrap"><span class="code-badge">@m.Ref</span></td>
+                                </tr>
+                            }
+                            @if (RecentMovements.Count == 0)
+                            {
+                                <tr><td colspan="5" class="text-center text-muted py-4">No stock movements for @PeriodLabel.ToLowerInvariant().</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
-</div>
 
-<!-- HARVESTED PRODUCE -->
-<div class="stat-card mb-4">
-    <div class="d-flex justify-content-between align-items-start gap-2">
-        <span class="card-title">HARVESTED PRODUCE RECORDED</span>
-        <div class="stat-icon stat-icon-plain stat-icon-brown"><i class="bi bi-flower3"></i></div>
+    <!-- HARVESTED PRODUCE -->
+    <div class="stat-card mb-4">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+            <span class="card-title">HARVESTED PRODUCE RECORDED (@PeriodLabel.ToUpperInvariant())</span>
+            <div class="stat-icon stat-icon-earth"><i class="bi bi-flower3"></i></div>
+        </div>
+        <div class="mt-3">
+            <div class="card-value pos">@Qty(HarvestKgEquivalent) kg equivalent</div>
+            <div class="text-muted small mt-1">@HarvestRecordsCount harvest records · @HarvestAwaitingCount awaiting approval</div>
+        </div>
     </div>
-    <div class="mt-3">
-        <div class="card-value">@Qty(HarvestKgEquivalent) kg equivalent</div>
-        <div class="text-muted small mt-1">@HarvestRecords harvest records · @HarvestAwaiting awaiting approval</div>
-    </div>
-</div>
+}
 
 @code {
     // ---------- MODELS ----------
-    record Stat(string Title, string Value, string Note, string Icon, string IconClass);
-    record Item(string Name, string Category, decimal OnHand, string Unit, decimal Reorder, decimal UnitCost, string Supplier);
+    record Stat(string Title, string Value, string Note, string Icon, string IconClass, string ValueClass = "");
+    record Item(int ItemId, string Name, string Category, decimal OnHand, string Unit, decimal Reorder, decimal UnitCost, string Supplier);
     record Movement(string Item, string Type, decimal Qty, string Unit, DateTime Date, string Ref);
     record CategoryRow(string Name, decimal Qty, int Records, string Color);
     record Segment(string Color, string Dash, string Offset);
@@ -220,87 +276,311 @@
     const double Radius = 70;
     static readonly double Circ = 2 * Math.PI * Radius;
 
-    // ---------- FILTER STATE ----------
-    string business = "Verdant Agri Ventures";
-    string branch = "North Field Branch";
+    bool isLoading = true;
+    string selectedPeriod = "month";
 
-    static readonly string[] BusinessNames =
-    {
-        "Sunrise Rice Farmers Coop", "Green Valley Farms", "Verdant Agri Ventures",
-        "Harvest Hills Agri Corp", "Bicol River Organic Growers",
-    };
+    long businessId;
+    long activeBranchId;
+    string businessName = "AgriNexus";
+    string branchName = "Assigned Branch";
 
-    // TODO: get from database the branches every business
-    static readonly Dictionary<string, string[]> BranchesByBusiness = new()
-    {
-        ["Verdant Agri Ventures"] = new[] { "North Field Branch", "South Valley Branch", "Central Packing Branch" },
-    };
+    List<Branch> rawBranches = new();
+    List<Plot> rawPlots = new();
+    List<Item> items = new();
+    List<Movement> movements = new();
+    List<HarvestRecord> rawHarvests = new();
 
-    string[] CurrentBranches =>
-        BranchesByBusiness.TryGetValue(business, out var b) ? b : new[] { "Main Branch" };
-
-    void OnBusinessChanged() => branch = CurrentBranches[0];
-
-    // ---------- TEMPORARY DATA (North Field Branch,) ----------
-    // 13 items, total stock value = ₱167,604.00
-    readonly List<Item> items = new()
-    {
-        new("Diesel",                           "Fuel",       38,   "liter",  60,  63,    "Valley Fuel Depot"),
-        new("Hybrid corn seeds (Pioneer 30T80)", "Seeds",      30,   "kg",     40,  380,   "Picardo Seeds Trading"),
-        new("Certified rice seeds",             "Seeds",      180,  "kg",     100, 45,    "Picardo Seeds Trading"),
-        new("Urea (46-0-0)",                    "Fertilizer", 6,    "sack",   10,  1450,  "Central Luzon Agri Supply"),
-        new("Complete fertilizer (14-14-14)",   "Fertilizer", 69,   "sack",   20,  1380,  "Central Luzon Agri Supply"),
-        new("Insecticide (lambda-cyhalothrin)", "Pesticide",  2,    "bottle", 5,   850,   "Greenguard Crop Protection"),
-        new("Fungicide (mancozeb)",             "Pesticide",  6,    "bottle", 3,   700,   "Greenguard Crop Protection"),
-        new("Knapsack sprayer",                 "Tools",      4,    "pc",     2,   3200,  "Agri Tools Hub"),
-        new("Sickle",                           "Tools",      14,   "pc",     5,   250,   "Agri Tools Hub"),
-        new("Pruning shears",                   "Tools",      12,   "pc",     5,   300,   "Agri Tools Hub"),
-        new("Empty sacks",                      "Supplies",   300,  "pc",     100, 13,    "Central Luzon Agri Supply"),
-        new("Twine",                            "Supplies",   65,   "roll",   20,  150,   "Central Luzon Agri Supply"),
-        new("Rice (produce lot)",               "Produce",    1170, "kg",     0,   2,     "Own harvest"),
-    };
-
-    // 9 movements for history, or current moth 
-    readonly List<Movement> movements = new()
-    {
-        new("Insecticide (lambda-cyhalothrin)", "Adjusted", 2,   "bottle", new(2026, 10, 20), "ADJ-0044"),
-        new("Urea (46-0-0)",                    "Issued",   6,   "sack",   new(2026, 10, 19), "ISS-0031"),
-        new("Urea (46-0-0)",                    "Received", 20,  "sack",   new(2026, 10, 18), "DR-21090"),
-        new("Complete fertilizer (14-14-14)",   "Issued",   8,   "sack",   new(2026, 10, 16), "ISS-0030"),
-        new("Diesel",                           "Issued",   62,  "liter",  new(2026, 10, 12), "ISS-0029"),
-        new("Diesel",                           "Received", 100, "liter",  new(2026, 10, 11), "DR-21071"),
-        new("Certified rice seeds",             "Received", 180, "kg",     new(2026, 10, 8),  "DR-21060"),
-        new("Empty sacks",                      "Received", 300, "pc",     new(2026, 10, 6),  "DR-21052"),
-        new("Fungicide (mancozeb)",             "Received", 6,   "bottle", new(2026, 10, 5),  "DR-21047"),
-    };
-
-    // Harvest summary (while in Harvest module)
-    const decimal HarvestKgEquivalent = 1450;
-    const int HarvestRecords = 2;
-    const int HarvestAwaiting = 0;
-
-    // Fixed order and for categories 
     static readonly (string Name, string Color)[] Categories =
     {
-        ("Seeds", "#7FBFA8"),
-        ("Fertilizer", "#62A834"),
-        ("Pesticide", "#1F6B3B"),
-        ("Herbicide", "#4E8D2A"),
+        ("Seeds", "#78BE3F"),
+        ("Fertilizer", "#4E8D2A"),
+        ("Pesticide", "#1B5E34"),
+        ("Herbicide", "#2E7D43"),
         ("Soil Conditioner", "#7A5230"),
-        ("Irrigation", "#3B9AA8"),
-        ("Tools", "#92D050"),
-        ("Equipment & Parts", "#5C768D"),
-        ("Fuel & Lubricants", "#A86B4C"),
-        ("Packaging", "#C49A6C"),
-        ("Supplies", "#2E7D6B"),
-        ("Produce", "#1B5E34"),
-        ("Other", "#94A3B8"),
+        ("Irrigation", "#4A6332"),
+        ("Tools", "#8BA896"),
+        ("Equipment & Parts", "#5C3A1E"),
+        ("Fuel", "#9B6E46"),
+        ("Packaging", "#A8D063"),
+        ("Supplies", "#123D24"),
+        ("Produce", "#3B7A57"),
+        ("Other", "#64748B"),
     };
 
-    // ---------- COMPUTED ----------
-    List<Item> LowStock => items.Where(i => i.OnHand <= i.Reorder && i.Category != "Produce").ToList();
+    string PeriodLabel => selectedPeriod switch
+    {
+        "today" => "Today",
+        "week" => "This Week",
+        "year" => "This Year",
+        "all" => "All Time",
+        _ => "This Month"
+    };
 
-    List<Movement> RecentMovements => movements.OrderByDescending(m => m.Date).Take(6).ToList();
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await ResolveBranchScopeAsync();
+            await LoadInventoryDataAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    async Task OnPeriodChanged(ChangeEventArgs e)
+    {
+        selectedPeriod = e.Value?.ToString() ?? "month";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    async Task ResolveBranchScopeAsync()
+    {
+        User? currentUser = null;
+
+        if (Auth.CurrentUserId > 0)
+        {
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UserId == Auth.CurrentUserId);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserEmail))
+        {
+            var cleanEmail = Auth.CurrentUserEmail.Trim().ToLower();
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+        {
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => (u.FName + " " + u.LName) == Auth.CurrentUserName
+                                       || u.FName == Auth.CurrentUserName);
+        }
+
+        if (currentUser?.BusinessId != null && currentUser.BusinessId.Value > 0)
+        {
+            businessId = currentUser.BusinessId.Value;
+        }
+        else
+        {
+            var firstBiz = await Db.Businesses
+                .AsNoTracking()
+                .Where(b => !b.IsArchived)
+                .OrderBy(b => b.BusinessId)
+                .FirstOrDefaultAsync();
+            businessId = firstBiz?.BusinessId ?? 0;
+        }
+
+        var biz = await Db.Businesses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.BusinessId == businessId && !b.IsArchived);
+        if (!string.IsNullOrWhiteSpace(biz?.BusinessName))
+            businessName = biz.BusinessName.Trim();
+
+        rawBranches = await Db.Branches
+            .AsNoTracking()
+            .Where(b => b.BusinessId == businessId)
+            .OrderBy(b => b.BranchName)
+            .ToListAsync();
+
+        if (currentUser?.BranchId.HasValue == true && currentUser.BranchId.Value > 0)
+        {
+            activeBranchId = currentUser.BranchId.Value;
+        }
+        else
+        {
+            activeBranchId = rawBranches.FirstOrDefault()?.BranchId ?? 0L;
+        }
+
+        var matchedBranch = rawBranches.FirstOrDefault(b => b.BranchId == activeBranchId);
+        branchName = matchedBranch?.BranchName ?? (activeBranchId > 0 ? $"Branch #{activeBranchId}" : "Main Branch");
+    }
+
+    async Task LoadInventoryDataAsync()
+    {
+        var farms = await Db.Farms
+            .AsNoTracking()
+            .Where(f => f.BranchId == activeBranchId)
+            .ToListAsync();
+
+        var farmIds = farms.Select(f => f.FarmId).ToList();
+        rawPlots = await Db.Plots
+            .AsNoTracking()
+            .Where(p => farmIds.Contains(p.FarmId))
+            .ToListAsync();
+
+        // Suppliers lookup via reflection if DbSet exists
+        var supplierMap = new Dictionary<long, string>();
+        var supProp = Db.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("Suppliers", StringComparison.OrdinalIgnoreCase));
+
+        if (supProp?.GetValue(Db) is IQueryable supQuery)
+        {
+            var supList = await supQuery.Cast<object>().ToListAsync();
+            foreach (var s in supList)
+            {
+                var st = s.GetType();
+                var id = GetLongProp(st, s, "SupplierId", "Id") ?? 0;
+                var name = GetStringProp(st, s, "SupplierName", "CompanyName", "Name");
+                if (id > 0 && !string.IsNullOrWhiteSpace(name))
+                    supplierMap[id] = name;
+            }
+        }
+
+        // Inventory Items scoped to business & assigned branch
+        var dbItems = await Db.InventoryItems
+            .AsNoTracking()
+            .Where(i => i.BusinessId == businessId
+                     && !i.IsArchived
+                     && (!i.BranchId.HasValue || i.BranchId.Value == 0 || i.BranchId.Value == activeBranchId))
+            .OrderBy(i => i.ItemName)
+            .ToListAsync();
+
+        var itemLookup = new Dictionary<int, (string Name, string Unit)>();
+        items = dbItems.Select(i =>
+        {
+            var it = i.GetType();
+            var unit = string.IsNullOrWhiteSpace(i.Unit) ? "unit" : i.Unit.Trim();
+            var cat = NormalizeCategory(i.Category);
+            var supName = GetStringProp(it, i, "SupplierName", "VendorName");
+            if (string.IsNullOrWhiteSpace(supName))
+            {
+                var supId = GetLongProp(it, i, "SupplierId") ?? 0;
+                if (supId > 0 && supplierMap.TryGetValue(supId, out var mapped))
+                    supName = mapped;
+            }
+            if (string.IsNullOrWhiteSpace(supName))
+                supName = cat == "Produce" ? "Own harvest" : "—";
+
+            itemLookup[i.ItemId] = (i.ItemName, unit);
+
+            return new Item(
+                i.ItemId,
+                i.ItemName,
+                cat,
+                i.QuantityOnHand,
+                unit,
+                i.ReorderLevel,
+                i.UnitCost > 0 ? i.UnitCost : i.SellingPrice,
+                supName
+            );
+        }).ToList();
+
+        // Stock movements scoped to business & assigned branch
+        movements.Clear();
+        var movProp = Db.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("StockMovements", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("InventoryMovements", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("StockTransactions", StringComparison.OrdinalIgnoreCase));
+
+        if (movProp?.GetValue(Db) is IQueryable movQuery)
+        {
+            var movRows = await movQuery.Cast<object>().ToListAsync();
+            foreach (var m in movRows)
+            {
+                var mt = m.GetType();
+                var bId = GetLongProp(mt, m, "BranchId");
+                if (bId.HasValue && bId.Value > 0 && bId.Value != activeBranchId)
+                    continue;
+
+                var bizVal = GetLongProp(mt, m, "BusinessId");
+                if (bizVal.HasValue && bizVal.Value > 0 && bizVal.Value != businessId)
+                    continue;
+
+                var itemId = (int)(GetLongProp(mt, m, "ItemId", "InventoryItemId") ?? 0);
+                var itemName = GetStringProp(mt, m, "ItemName", "ProductName");
+                var unit = GetStringProp(mt, m, "Unit", "Uom");
+
+                if (itemId > 0 && itemLookup.TryGetValue(itemId, out var info))
+                {
+                    if (string.IsNullOrWhiteSpace(itemName)) itemName = info.Name;
+                    if (string.IsNullOrWhiteSpace(unit)) unit = info.Unit;
+                }
+                else if (itemId > 0 && itemLookup.Count > 0 && !bId.HasValue)
+                {
+                    continue;
+                }
+
+                var rawType = (GetStringProp(mt, m, "MovementType", "Type", "TransactionType") ?? "Received").Trim();
+                var normType = NormalizeMovementType(rawType);
+                var qty = Math.Abs(GetDecimalProp(mt, m, "Quantity", "Qty", "ChangeQty"));
+                var dt = GetDateProp(mt, m, "MovementDate", "TransactionDate", "Date", "CreatedAt") ?? DateTime.Today;
+                var refNo = GetStringProp(mt, m, "ReferenceNumber", "Reference", "RefNo") ?? $"MOV-{dt:MMdd}";
+
+                movements.Add(new Movement(
+                    string.IsNullOrWhiteSpace(itemName) ? $"Item #{itemId}" : itemName,
+                    normType,
+                    qty,
+                    string.IsNullOrWhiteSpace(unit) ? "unit" : unit,
+                    dt,
+                    refNo
+                ));
+            }
+        }
+
+        // Harvest records
+        rawHarvests = await Db.HarvestRecords
+            .AsNoTracking()
+            .Where(h => h.BusinessId == businessId)
+            .OrderByDescending(h => h.HarvestDate)
+            .ToListAsync();
+    }
+
+    static string NormalizeCategory(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "Other";
+        var clean = raw.Trim();
+        if (clean.Equals("Fuel & Lubricants", StringComparison.OrdinalIgnoreCase) || clean.Contains("fuel", StringComparison.OrdinalIgnoreCase))
+            return "Fuel";
+
+        var match = Categories.FirstOrDefault(c => c.Name.Equals(clean, StringComparison.OrdinalIgnoreCase));
+        return !string.IsNullOrEmpty(match.Name) ? match.Name : "Other";
+    }
+
+    static string NormalizeMovementType(string raw)
+    {
+        var lower = raw.ToLowerInvariant();
+        if (lower.Contains("receiv") || lower.Contains("in") || lower.Contains("stock in")) return "Received";
+        if (lower.Contains("adjust")) return "Adjusted";
+        return "Issued";
+    }
+
+    bool IsInSelectedPeriod(DateTime date)
+    {
+        if (selectedPeriod == "all") return true;
+        var d = date.Date;
+        var today = DateTime.Today;
+
+        return selectedPeriod switch
+        {
+            "today" => d == today,
+            "week" => GetWeekStart(d) == GetWeekStart(today),
+            "year" => d.Year == today.Year,
+            _ => d.Year == today.Year && d.Month == today.Month,
+        };
+    }
+
+    static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Monday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
+
+    // ---------- COMPUTED ----------
+    List<Item> LowStock => items
+        .Where(i => i.Reorder > 0m && i.OnHand <= i.Reorder && !string.Equals(i.Category, "Produce", StringComparison.OrdinalIgnoreCase))
+        .OrderBy(i => i.OnHand)
+        .ToList();
+
+    List<Movement> PeriodMovements => movements
+        .Where(m => IsInSelectedPeriod(m.Date))
+        .OrderByDescending(m => m.Date)
+        .ToList();
+
+    List<Movement> RecentMovements => PeriodMovements.Take(6).ToList();
 
     decimal StockValue => items.Sum(i => i.OnHand * i.UnitCost);
 
@@ -312,10 +592,16 @@
             c.Color))
         .ToList();
 
-    // Bar axis: 4 intervals, round up to 300
-    double BarMax => Math.Max(300, Math.Ceiling((double)CategoryTotals.Max(c => c.Qty) / 300) * 300);
+    double BarMax
+    {
+        get
+        {
+            var max = CategoryTotals.Count > 0 ? (double)CategoryTotals.Max(c => c.Qty) : 0;
+            if (max <= 0) return 300;
+            return Math.Ceiling(max / 300) * 300;
+        }
+    }
 
-    // Donut: share item records every category
     List<Segment> DonutSegments
     {
         get
@@ -334,33 +620,111 @@
         }
     }
 
+    List<HarvestRecord> ScopedPeriodHarvests
+    {
+        get
+        {
+            var plotIds = rawPlots.Select(p => p.PlotId).ToHashSet();
+            return rawHarvests.Where(h =>
+            {
+                if (!IsInSelectedPeriod(h.HarvestDate)) return false;
+
+                var hBranchId = GetLongProp(h.GetType(), h, "BranchId");
+                if (hBranchId.HasValue && hBranchId.Value > 0)
+                    return hBranchId.Value == activeBranchId;
+
+                var hPlotId = GetLongProp(h.GetType(), h, "PlotId");
+                if (hPlotId.HasValue && plotIds.Contains((int)hPlotId.Value))
+                    return true;
+
+                return plotIds.Count > 0 || rawBranches.Count <= 1;
+            }).ToList();
+        }
+    }
+
+    decimal HarvestKgEquivalent => ScopedPeriodHarvests.Sum(h => h.QuantityKg);
+    int HarvestRecordsCount => ScopedPeriodHarvests.Count;
+    int HarvestAwaitingCount => ScopedPeriodHarvests.Count(h =>
+        !string.Equals(h.Status, "Approved", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(h.Status, "Rejected", StringComparison.OrdinalIgnoreCase));
+
     List<Stat> Stats
     {
         get
         {
-            var now = DateTime.Today;
-            var thisMonth = movements.Count(m => m.Date.Year == now.Year && m.Date.Month == now.Month);
-            var lots = items.Count(i => i.Category == "Produce");
+            var lots = items.Count(i => string.Equals(i.Category, "Produce", StringComparison.OrdinalIgnoreCase));
+            var periodMovCount = PeriodMovements.Count;
 
             return new()
             {
                 new("ITEMS TRACKED", items.Count.ToString(), lots + (lots == 1 ? " produce lot" : " produce lots"), "bi-boxes", ""),
-                new("STOCK VALUE ON HAND", Peso(StockValue), "Quantity × unit cost", "bi-coin", "stat-icon-plain stat-icon-green"),
-                new("LOW STOCK ALERTS", LowStock.Count.ToString(), "At or below reorder level", "bi-exclamation-triangle", "stat-icon-warn"),
-                new("MOVEMENTS THIS MONTH", thisMonth.ToString(), movements.Count + " in history", "bi-arrow-left-right", "stat-icon-info"),
+                new("STOCK VALUE ON HAND", Peso(StockValue), "Quantity × unit cost", "bi-coin", "stat-icon-leaf", StockValue > 0 ? "pos" : ""),
+                new("LOW STOCK ALERTS", LowStock.Count.ToString(), "At or below reorder level", "bi-exclamation-triangle", LowStock.Count > 0 ? "stat-icon-earth" : "stat-icon-moss", LowStock.Count > 0 ? "neg" : ""),
+                new($"MOVEMENTS ({PeriodLabel.ToUpperInvariant()})", periodMovCount.ToString(), movements.Count + " total in history", "bi-arrow-left-right", "stat-icon-moss"),
             };
         }
     }
 
     // ---------- HELPERS ----------
+    static long? GetLongProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && long.TryParse(p.GetValue(obj)?.ToString(), out var v)) return v;
+        }
+        return null;
+    }
+
+    static string? GetStringProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                var v = p.GetValue(obj)?.ToString();
+                if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            }
+        }
+        return null;
+    }
+
+    static decimal GetDecimalProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && decimal.TryParse(p.GetValue(obj)?.ToString(), NumberStyles.Any, Inv, out var v)) return v;
+        }
+        return 0m;
+    }
+
+    static DateTime? GetDateProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.GetValue(obj) is DateTime dt) return dt;
+        }
+        return null;
+    }
+
     static string F(double d) => d.ToString("0.##", Inv);
     static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
     static string Qty(decimal v) => v.ToString("#,##0.##", Inv);
 
+    static string ShortCat(string name) => name switch
+    {
+        "Soil Conditioner" => "soil cond.",
+        "Equipment & Parts" => "equip.",
+        _ => name.ToLowerInvariant()
+    };
+
     static string PillClass(string type) => type switch
     {
-        "Received" => "pill-green",
-        "Adjusted" => "pill-yellow",
+        "Received" => "pill-forest",
+        "Adjusted" => "pill-earth",
         _ => "pill-outline",
     };
 }

@@ -205,3 +205,25 @@
         border-color: #1B5E34;
         color: #1B5E34;
     }
+.stat-icon-leaf {
+    background: #EEF6E8;
+    color: #4E8D2A;
+}
+
+.toast-note {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 2000;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #0A2B1D;
+    color: #FFFFFF;
+    border: 1px solid #1B5E34;
+    border-radius: 12px;
+    padding: 0.75rem 1.1rem;
+    font-size: 0.86rem;
+    font-weight: 600;
+    box-shadow: 0 10px 25px rgba(10, 43, 29, 0.22);
+}

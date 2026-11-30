@@ -837,7 +837,7 @@ else
                 new("TRANSACTIONS", periodList.Count.ToString(), periodList.Count(s => s.Voided) + " voided (" + PeriodLabel + ")", "bi-receipt", ""),
                 new("SALES VALUE", Peso(activeList.Sum(Total)), PeriodLabel, "bi-graph-up", ""),
                 new("COLLECTED", Peso(activeList.Sum(Paid)), payCount + (payCount == 1 ? " payment record" : " payment records"), "bi-cash-stack", ""),
-                new("OUTSTANDING", Peso(activeList.Sum(Balance)), withBalance + (withBalance == 1 ? " with balance" : " with balance"), "bi-exclamation-circle", "stat-icon-warn"),
+                new("OUTSTANDING", Peso(activeList.Sum(Balance)), withBalance + (withBalance == 1 ? " with balance" : " with balances"), "bi-exclamation-circle", "stat-icon-warn"),
             };
         }
     }

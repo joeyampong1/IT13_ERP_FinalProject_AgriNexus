@@ -245,9 +245,10 @@
         try
         {
             // 1. Query the database and include the Business record to check its status
+            var cleanEmail = email.Trim().ToLower();
             var user = await DbContext.Users
                 .Include(u => u.Business)
-                .FirstOrDefaultAsync(u => u.Email == email);
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
 
             // 2. Validate user existence, password, and account status
             if (user == null || user.PasswordHash != password)
@@ -277,21 +278,43 @@
             Auth.Login(user);
 
             // 5. Redirect based on the user's role
-            if (user.Role == "TenantAdmin")
+            var role = (user.Role ?? "").Trim();
+            if (string.Equals(role, "TenantAdmin", StringComparison.OrdinalIgnoreCase))
             {
                 NavigationManager.NavigateTo("/business-dashboard");
             }
-            else if (user.Role == "SuperAdmin")
+            else if (string.Equals(role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
             {
                 NavigationManager.NavigateTo("/dashboard");
             }
-            else if (user.Role == "BranchManager")
+            else if (string.Equals(role, "BranchManager", StringComparison.OrdinalIgnoreCase))
             {
                 NavigationManager.NavigateTo("/branch-dashboard");
             }
+            else if (role.Contains("Inventory", StringComparison.OrdinalIgnoreCase)
+                  || role.Contains("Stock", StringComparison.OrdinalIgnoreCase)
+                  || role.Contains("Warehouse", StringComparison.OrdinalIgnoreCase))
+            {
+                NavigationManager.NavigateTo("/inventory-dashboard");
+            }
+            else if (role.Contains("Sales", StringComparison.OrdinalIgnoreCase)
+                  || role.Contains("Cashier", StringComparison.OrdinalIgnoreCase))
+            {
+                NavigationManager.NavigateTo("/sales-cashier-dashboard");
+            }
+            else if (role.Contains("Labor", StringComparison.OrdinalIgnoreCase)
+                  || role.Contains("Harvest", StringComparison.OrdinalIgnoreCase))
+            {
+                NavigationManager.NavigateTo("/labor-harvest-dashboard");
+            }
+            else if (role.Contains("Account", StringComparison.OrdinalIgnoreCase)
+                  || role.Contains("Finance", StringComparison.OrdinalIgnoreCase))
+            {
+                NavigationManager.NavigateTo("/finance-dashboard");
+            }
             else
             {
-                NavigationManager.NavigateTo("/dashboard");
+                NavigationManager.NavigateTo("/branch-dashboard");
             }
         }
         catch (Exception ex)

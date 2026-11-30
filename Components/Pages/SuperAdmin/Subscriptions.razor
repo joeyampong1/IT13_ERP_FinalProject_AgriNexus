@@ -1,4 +1,11 @@
 ﻿@page "/subscriptions"
+@using System.Collections
+@using System.Globalization
+@using System.Reflection
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext DbContext
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
@@ -10,202 +17,236 @@
     </span>
 </div>
 
-<!-- STAT CARDS -->
-<div class="row g-3 mb-4">
-    @foreach (var s in Stats)
-    {
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="stat-card h-100">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <span class="card-title">@s.Title</span>
-                    <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
-                </div>
-                <div class="mt-3">
-                    <div class="card-value">@s.Value</div>
-                    @if (!string.IsNullOrEmpty(s.Note))
-                    {
-                        <div class="text-muted small mt-1">@s.Note</div>
-                    }
-                </div>
-            </div>
-        </div>
-    }
-</div>
-
-<!-- CHARTS -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-lg-8">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-2">
-                <div>
-                    <div class="panel-title">Recurring revenue by plan</div>
-                    <div class="panel-sub">Monthly value</div>
-                </div>
-                <div class="stat-icon"><i class="bi bi-bar-chart-fill"></i></div>
-            </div>
-
-            <svg viewBox="0 0 640 300" class="w-100" style="max-height:320px" role="img" aria-label="Recurring revenue by plan">
-                <defs>
-                    <linearGradient id="subBarGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#1B5E34" />
-                        <stop offset="100%" stop-color="#0A2B1D" />
-                    </linearGradient>
-                </defs>
-
-                @for (int i = 0; i <= 4; i++)
-                {
-                    var y = 20 + i * 60;
-                    var val = AxisMax / 4 * (4 - i);
-                    <g>
-                        <line x1="62" x2="630" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="3 4" />
-                        <text x="52" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@(val == 0 ? "₱0" : $"₱{val / 1000:0}K")</text>
-                    </g>
-                }
-                @for (int i = 0; i < RevenueByPlan.Count; i++)
-                {
-                    var r = RevenueByPlan[i];
-                    var slot = 568.0 / RevenueByPlan.Count;
-                    var w = slot * 0.72;
-                    var x = 62 + i * slot + (slot - w) / 2;
-                    var h = (double)(r.Amount / AxisMax) * 240;
-                    var barY = 260 - h;
-                    <g>
-                        <rect x="@x.ToString("0.##")" y="@barY.ToString("0.##")" width="@w.ToString("0.##")" height="@h.ToString("0.##")" rx="8" fill="url(#subBarGrad)" />
-                        <text x="@((x + w / 2).ToString("0.##"))" y="@((barY - 6).ToString("0.##"))" text-anchor="middle" font-size="11" font-weight="700" fill="#0A2B1D">₱@r.Amount.ToString("N0")</text>
-                        <text x="@((x + w / 2).ToString("0.##"))" y="282" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">@r.Plan</text>
-                    </g>
-                }
-            </svg>
+@if (isLoading)
+{
+    <div class="panel">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading subscriptions...
         </div>
     </div>
-
-    <div class="col-12 col-lg-4">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-1">
-                <div>
-                    <div class="panel-title">Subscription status</div>
-                    <div class="panel-sub">Tenant billing health</div>
+}
+else
+{
+    <!-- STAT CARDS -->
+    <div class="row g-3 mb-4">
+        @foreach (var s in Stats)
+        {
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="stat-card h-100">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <span class="card-title">@s.Title</span>
+                        <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
+                    </div>
+                    <div class="mt-3">
+                        <div class="card-value">@s.Value</div>
+                        @if (!string.IsNullOrEmpty(s.Note))
+                        {
+                            <div class="text-muted small mt-1">@s.Note</div>
+                        }
+                    </div>
                 </div>
-                <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
             </div>
+        }
+    </div>
 
-            <div class="d-flex justify-content-center my-3">
-                <svg viewBox="0 0 200 200" width="210" height="210" role="img" aria-label="Subscription status">
-                    @{
-                        double offset = 0;
-                    }
-                    @foreach (var s in StatusSlices)
+    <!-- CHARTS -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-8">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <div class="panel-title">Recurring revenue by plan</div>
+                        <div class="panel-sub">Monthly value</div>
+                    </div>
+                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart-fill"></i></div>
+                </div>
+
+                <svg viewBox="0 0 640 300" class="w-100" style="max-height:320px" role="img" aria-label="Recurring revenue by plan">
+                    <defs>
+                        <linearGradient id="subBarGrad" x1="0" y1="1" x2="0" y2="0">
+                            <stop offset="0%" stop-color="#1B5E34" />
+                            <stop offset="100%" stop-color="#78BE3F" />
+                        </linearGradient>
+                    </defs>
+
+                    @for (int i = 0; i <= 4; i++)
                     {
-                        var len = s.Count / (double)subs.Count * Circ;
-                        <circle cx="100" cy="100" r="@Radius" fill="none" stroke="@s.Color" stroke-width="28"
-                                stroke-dasharray="@((len - 3).ToString("0.##")) @((Circ - len + 3).ToString("0.##"))"
-                                stroke-dashoffset="@((-offset).ToString("0.##"))"
-                                transform="rotate(-90 100 100)" />
-                        offset += len;
+                        var y = 20 + i * 60;
+                        var val = AxisMax / 4m * (4 - i);
+                        <g>
+                            <line x1="62" x2="630" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="3 4" />
+                            <text x="52" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@(val == 0 ? "₱0" : $"₱{val / 1000m:0.#}K")</text>
+                        </g>
                     }
-                    <text x="100" y="96" text-anchor="middle" font-size="24" font-weight="800" fill="#0A2B1D">@subs.Count</text>
-                    <text x="100" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#64748B">TOTAL RECORDS</text>
+                    @for (int i = 0; i < RevenueByPlan.Count; i++)
+                    {
+                        var r = RevenueByPlan[i];
+                        var slot = 568.0 / Math.Max(RevenueByPlan.Count, 1);
+                        var w = Math.Min(110.0, slot * 0.72);
+                        var x = 62 + i * slot + (slot - w) / 2.0;
+                        var h = AxisMax > 0 ? Math.Min((double)(r.Amount / AxisMax) * 240.0, 240.0) : 0;
+                        var barY = 260 - h;
+                        <g>
+                            @if (h > 0)
+                            {
+                                <rect x="@F(x)" y="@F(barY)" width="@F(w)" height="@F(h)" rx="8" fill="url(#subBarGrad)" />
+                            }
+                            @((MarkupString)$"<text x=\"{F(x + w / 2.0)}\" y=\"{F(Math.Max(14, barY - 6))}\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"700\" fill=\"#0A2B1D\">₱{r.Amount.ToString("N0", Inv)}</text>")
+                            <text x="@F(x + w / 2.0)" y="282" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">@r.Plan</text>
+                        </g>
+                    }
                 </svg>
             </div>
+        </div>
 
-            <div class="d-flex justify-content-center gap-3 small text-muted flex-wrap">
-                @foreach (var s in StatusSlices)
-                {
-                    <span class="fw-medium"><span class="legend-dot" style="background:@s.Color"></span>@s.Label · <strong class="text-dark">@s.Count</strong></span>
-                }
+        <div class="col-12 col-lg-4">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                        <div class="panel-title">Subscription status</div>
+                        <div class="panel-sub">Tenant billing health</div>
+                    </div>
+                    <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
+                </div>
+
+                <div class="d-flex justify-content-center my-3">
+                    <svg viewBox="0 0 200 200" width="210" height="210" role="img" aria-label="Subscription status">
+                        @if (subs.Count > 0 && StatusSlices.Sum(x => x.Count) > 0)
+                        {
+                            double offset = 0;
+                            var totalSlices = StatusSlices.Sum(x => x.Count);
+                            @foreach (var s in StatusSlices)
+                            {
+                                var len = s.Count / (double)totalSlices * Circ;
+                                var dash = StatusSlices.Count == 1 ? len : Math.Max(len - 3, 0.5);
+                                <circle cx="100" cy="100" r="@Radius" fill="none" stroke="@s.Color" stroke-width="28"
+                                        stroke-dasharray="@($"{F(dash)} {F(Circ - dash)}")"
+                                        stroke-dashoffset="@F(-offset)"
+                                        transform="rotate(-90 100 100)" />
+                                offset += len;
+                            }
+                        }
+                        else
+                        {
+                            <circle cx="100" cy="100" r="@Radius" fill="none" stroke="#E2ECE6" stroke-width="28" />
+                        }
+                        <text x="100" y="96" text-anchor="middle" font-size="24" font-weight="800" fill="#0A2B1D">@subs.Count</text>
+                        <text x="100" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#64748B">TOTAL RECORDS</text>
+                    </svg>
+                </div>
+
+                <div class="d-flex justify-content-center gap-3 small text-muted flex-wrap">
+                    @foreach (var s in StatusSlices)
+                    {
+                        <span class="fw-medium"><span class="legend-dot" style="background:@s.Color"></span>@s.Label · <strong class="text-dark">@s.Count</strong></span>
+                    }
+                </div>
             </div>
         </div>
     </div>
-</div>
 
-<!-- TABLE -->
-<div class="panel">
-    <div class="table-wrap">
-        <table class="table table-hover sub-table align-middle mb-0">
-            <thead>
-                <tr>
-                    <th class="px-4">Business</th>
-                    <th>Plan</th>
-                    <th>Amount</th>
-                    <th>Renewal</th>
-                    <th>Payment</th>
-                    <th>Status</th>
-                    <th>Auto-<br />renew</th>
-                    <th class="px-4"></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var s in subs)
-                {
+    <!-- TABLE -->
+    <div class="panel">
+        <div class="table-wrap">
+            <table class="table table-hover sub-table align-middle mb-0">
+                <thead>
                     <tr>
-                        <td class="px-4">
-                            <div class="d-flex align-items-center gap-3">
-                                <div class="sub-avatar">
-                                    <i class="bi bi-building"></i>
-                                </div>
-                                <div>
-                                    <div class="fw-bold" style="color: #0A2B1D;">@s.Business</div>
-                                    <div class="sub fw-semibold" style="color: #1B5E34;">@s.Code</div>
-                                </div>
-                            </div>
-                        </td>
-                        <td class="fw-semibold" style="color: #0A2B1D;">
-                            <i class="bi bi-award text-success me-1"></i>@s.Plan
-                        </td>
-                        <td class="fw-bold text-nowrap" style="color: #0A2B1D;">₱@s.Amount.ToString("N2")</td>
-                        <td>
-                            <div class="fw-medium text-dark">
-                                <i class="bi bi-calendar-event text-success me-1"></i>@s.Renewal.ToString("MMM d, yyyy")
-                            </div>
-                            <div class="sub">@DaysText(s.Renewal)</div>
-                        </td>
-                        <td>
-                            <span class="pill @PaymentClass(s.Payment)">
-                                <i class="bi @(s.Payment == "Paid" ? "bi-check-circle-fill" : s.Payment == "Pending" ? "bi-hourglass-split" : "bi-exclamation-circle-fill") me-1"></i>@s.Payment
-                            </span>
-                        </td>
-                        <td>
-                            <span class="pill @StatusClass(s.Status)">
-                                <i class="bi @(s.Status == "Active" ? "bi-shield-check" : s.Status == "Expiring Soon" ? "bi-clock-history" : "bi-x-circle") me-1"></i>@s.Status
-                            </span>
-                        </td>
-                        <td>
-                            @if (s.AutoRenew)
-                            {
-                                <span class="badge rounded-pill px-2 py-1" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
-                                    <i class="bi bi-check2 me-1"></i>On
-                                </span>
-                            }
-                            else
-                            {
-                                <span class="badge rounded-pill px-2 py-1 bg-light text-muted border">Off</span>
-                            }
-                        </td>
-                        <td class="text-end px-4">
-                            <button type="button" class="btn-outline" @onclick="() => RecordRenewal(s)">
-                                <i class="bi bi-arrow-clockwise me-1 text-success"></i>Record renewal
-                            </button>
-                        </td>
+                        <th class="px-4">Business</th>
+                        <th>Plan</th>
+                        <th>Amount</th>
+                        <th>Renewal</th>
+                        <th>Payment</th>
+                        <th>Status</th>
+                        <th>Auto-<br />renew</th>
+                        <th class="px-4"></th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var s in subs)
+                    {
+                        <tr>
+                            <td class="px-4">
+                                <div class="d-flex align-items-center gap-3">
+                                    <div class="sub-avatar">
+                                        <i class="bi bi-building"></i>
+                                    </div>
+                                    <div>
+                                        <div class="fw-bold" style="color: #0A2B1D;">@s.Business</div>
+                                        <div class="sub fw-semibold" style="color: #1B5E34;">@s.Code</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="fw-semibold" style="color: #0A2B1D;">
+                                <i class="bi bi-award text-success me-1"></i>@s.Plan
+                            </td>
+                            <td class="fw-bold text-nowrap" style="color: #0A2B1D;">₱@s.Amount.ToString("N2", Inv)</td>
+                            <td>
+                                <div class="fw-medium text-dark">
+                                    <i class="bi bi-calendar-event text-success me-1"></i>@s.Renewal.ToString("MMM d, yyyy", Inv)
+                                </div>
+                                <div class="sub">@DaysText(s.Renewal)</div>
+                            </td>
+                            <td>
+                                <span class="pill @PaymentClass(s.Payment)">
+                                    <i class="bi @(s.Payment == "Paid" ? "bi-check-circle-fill" : s.Payment == "Pending" ? "bi-hourglass-split" : "bi-exclamation-circle-fill") me-1"></i>@s.Payment
+                                </span>
+                            </td>
+                            <td>
+                                <span class="pill @StatusClass(s.Status)">
+                                    <i class="bi @(s.Status == "Active" ? "bi-shield-check" : s.Status == "Trial" ? "bi-clock-history" : "bi-x-circle") me-1"></i>@s.Status
+                                </span>
+                            </td>
+                            <td>
+                                @if (s.AutoRenew)
+                                {
+                                    <span class="badge rounded-pill px-2 py-1" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
+                                        <i class="bi bi-check2 me-1"></i>On
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge rounded-pill px-2 py-1 bg-light text-muted border">Off</span>
+                                }
+                            </td>
+                            <td class="text-end px-4">
+                                <button type="button" class="btn-outline" disabled="@(renewingId == s.Id)" @onclick="() => RecordRenewalAsync(s)">
+                                    <i class="bi bi-arrow-clockwise me-1 text-success"></i>@(renewingId == s.Id ? "Saving..." : "Record renewal")
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                    @if (subs.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="text-center text-muted py-5">No subscription records found.</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </div>
-</div>
+}
+
+@if (!string.IsNullOrEmpty(toast))
+{
+    <div class="toast-note"><i class="bi bi-check-circle-fill"></i> @toast</div>
+}
 
 @code {
-    // ---------- MODELS ----------
-    class Subscription
+    class SubscriptionItem
     {
-        public int Id { get; set; }
+        public long Id { get; set; }
+        public long BusinessId { get; set; }
+        public object? DbEntity { get; set; }
         public string Business { get; set; } = "";
         public string Code { get; set; } = "";
         public string Plan { get; set; } = "";
         public decimal Amount { get; set; }
         public string Cycle { get; set; } = "monthly";
         public DateTime Renewal { get; set; }
-        public string Payment { get; set; } = "Pending";   // Paid | Pending | Overdue
-        public string Status { get; set; } = "Active";     // Active | Expiring Soon | Expired
+        public string Payment { get; set; } = "Pending";
+        public string Status { get; set; } = "Active";
         public bool AutoRenew { get; set; }
     }
 
@@ -213,67 +254,215 @@
     record Rev(string Plan, decimal Amount);
     record Slice(string Label, int Count, string Color);
 
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     const double Radius = 70;
     static readonly double Circ = 2 * Math.PI * Radius;
-
     static DateTime Today => DateTime.Today;
 
-    // Temporary prototype data
-    readonly List<Subscription> subs = new()
-    {
-        new() { Id = 1, Business = "Verdant Agri Ventures", Code = "AGV-001", Plan = "Growth", Amount = 3999, Cycle = "monthly",
-                Renewal = new(2026, 11, 30), Payment = "Paid", Status = "Active", AutoRenew = true },
-        new() { Id = 2, Business = "Sunrise Rice Farmers Coop", Code = "SRF-003", Plan = "Cooperative Custom", Amount = 14999, Cycle = "yearly",
-                Renewal = new(2026, 11, 8), Payment = "Pending", Status = "Expiring Soon", AutoRenew = false },
-        new() { Id = 3, Business = "Harvest Hills Agri Corp", Code = "HAR-002", Plan = "Enterprise", Amount = 9999, Cycle = "monthly",
-                Renewal = new(2026, 11, 5), Payment = "Paid", Status = "Active", AutoRenew = true },
-        new() { Id = 4, Business = "Green Valley Farms", Code = "GRN-004", Plan = "Starter", Amount = 1499, Cycle = "monthly",
-                Renewal = new(2026, 10, 30), Payment = "Pending", Status = "Active", AutoRenew = false },
-        new() { Id = 5, Business = "Bicol River Organic Growers", Code = "BRO-005", Plan = "Starter", Amount = 1499, Cycle = "monthly",
-                Renewal = new(2026, 9, 30), Payment = "Overdue", Status = "Expired", AutoRenew = false },
-    };
+    bool isLoading = true;
+    long? renewingId;
+    string toast = "";
+    List<SubscriptionItem> subs = new();
 
-    // ---------- COMPUTED ----------
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadSubscriptionsAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    async Task LoadSubscriptionsAsync()
+    {
+        var businesses = await DbContext.Businesses
+            .AsNoTracking()
+            .OrderBy(b => b.BusinessId)
+            .ToListAsync();
+
+        var bizById = businesses.ToDictionary(b => b.BusinessId, b => b);
+
+        var planNamesById = new Dictionary<int, string>();
+        var planPricesById = new Dictionary<int, decimal>();
+        var planPricesByName = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+
+        var plans = await DbContext.SubscriptionPlans
+            .AsNoTracking()
+            .Where(p => !p.IsArchived)
+            .ToListAsync();
+
+        foreach (var pl in plans)
+        {
+            if (!string.IsNullOrWhiteSpace(pl.Name))
+            {
+                var pName = pl.Name.Trim();
+                planNamesById[pl.PlanId] = pName;
+                if (pl.Price > 0)
+                {
+                    planPricesById[pl.PlanId] = pl.Price;
+                    planPricesByName[pName] = pl.Price;
+                }
+            }
+        }
+
+        var loaded = new List<SubscriptionItem>();
+        var subEntities = await DbContext.Subscriptions
+            .OrderByDescending(s => s.RenewalDate)
+            .ThenByDescending(s => s.SubscriptionId)
+            .ToListAsync();
+
+        foreach (var entity in subEntities)
+        {
+            bizById.TryGetValue(entity.BusinessId, out var biz);
+            if (biz != null && (biz.IsArchived || string.Equals(biz.Status, "Incomplete", StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            var bizName = biz != null && !string.IsNullOrWhiteSpace(biz.BusinessName)
+                ? biz.BusinessName.Trim()
+                : $"Business #{entity.BusinessId}";
+            var code = biz != null && !string.IsNullOrWhiteSpace(biz.TenantCode)
+                ? biz.TenantCode.Trim()
+                : $"TEN-{entity.BusinessId:D3}";
+
+            var plan = planNamesById.TryGetValue(entity.SubscriptionPlanId, out var pn)
+                ? pn
+                : (biz != null && !string.IsNullOrWhiteSpace(biz.PlanName) ? biz.PlanName.Trim() : "Starter");
+
+            var amount = entity.Amount;
+            if (amount <= 0 && planPricesById.TryGetValue(entity.SubscriptionPlanId, out var pp))
+                amount = pp;
+            if (amount <= 0 && planPricesByName.TryGetValue(plan, out var pnp))
+                amount = pnp;
+
+            var cycle = (entity.Cycle ?? "monthly").Trim().ToLowerInvariant();
+            var normalizedCycle = cycle.Contains("year") || cycle.Contains("annual") ? "yearly" : "monthly";
+            var renewal = entity.RenewalDate == default
+                ? (biz != null ? biz.RegisteredAt.Date.AddMonths(1) : Today.AddDays(30))
+                : entity.RenewalDate;
+
+            var payment = NormalizePayment(entity.PaymentStatus, renewal);
+            var status = NormalizeStatus(entity.Status, renewal);
+
+            loaded.Add(new SubscriptionItem
+            {
+                Id = entity.SubscriptionId,
+                BusinessId = entity.BusinessId,
+                DbEntity = entity,
+                Business = bizName,
+                Code = code,
+                Plan = plan,
+                Amount = amount,
+                Cycle = normalizedCycle,
+                Renewal = renewal,
+                Payment = payment,
+                Status = status,
+                AutoRenew = entity.AutoRenew
+            });
+        }
+
+        // Include non-archived, non-incomplete businesses that do not yet have a Subscriptions row
+        var loadedBizIds = loaded.Where(x => x.BusinessId > 0).Select(x => x.BusinessId).ToHashSet();
+        foreach (var biz in businesses.Where(b => !b.IsArchived
+            && !string.Equals(b.Status, "Incomplete", StringComparison.OrdinalIgnoreCase)
+            && !loadedBizIds.Contains(b.BusinessId)))
+        {
+            var plan = string.IsNullOrWhiteSpace(biz.PlanName) ? "Starter" : biz.PlanName.Trim();
+            var amount = planPricesByName.TryGetValue(plan, out var pnp) ? pnp : 0m;
+            var renewal = biz.RegisteredAt.Date.AddMonths(1);
+            var isBizActive = string.Equals(biz.Status, "Active", StringComparison.OrdinalIgnoreCase);
+            var payment = isBizActive ? "Paid" : "Pending";
+            var status = NormalizeStatus(biz.Status, renewal);
+            var code = string.IsNullOrWhiteSpace(biz.TenantCode) ? $"TEN-{biz.BusinessId:D3}" : biz.TenantCode.Trim();
+
+            loaded.Add(new SubscriptionItem
+            {
+                Id = biz.BusinessId,
+                BusinessId = biz.BusinessId,
+                DbEntity = biz,
+                Business = string.IsNullOrWhiteSpace(biz.BusinessName) ? $"Business #{biz.BusinessId}" : biz.BusinessName.Trim(),
+                Code = code,
+                Plan = plan,
+                Amount = amount,
+                Cycle = "monthly",
+                Renewal = renewal,
+                Payment = payment,
+                Status = status,
+                AutoRenew = false
+            });
+        }
+
+        subs = loaded;
+    }
+
+    static string NormalizePayment(string? raw, DateTime renewal)
+    {
+        var l = (raw ?? "").Trim().ToLowerInvariant();
+        if (l.Contains("overdue") || (renewal.Date < Today && !l.Contains("paid"))) return "Overdue";
+        if (l.Contains("paid") || l.Contains("complete") || l.Contains("settled")) return "Paid";
+        return "Pending";
+    }
+
+    static string NormalizeStatus(string? raw, DateTime renewal)
+    {
+        var l = (raw ?? "").Trim().ToLowerInvariant();
+
+        if (l.Contains("expir") || l.Contains("cancel") || l.Contains("suspend") || l.Contains("reject"))
+            return "Expired";
+
+        if (l.Contains("trial") || l.Contains("pending"))
+            return "Trial";
+
+        if (l.Contains("active"))
+            return "Active";
+
+        return renewal.Date < Today ? "Expired" : "Active";
+    }
+
     List<Stat> Stats
     {
         get
         {
-            var active = subs.Count(s => s.Status == "Active");
-            var mrr = subs.Sum(s => s.Amount);
-            var renewing = subs.Count(s => (s.Renewal.Date - Today).Days <= 30);
+            var activeSubs = subs.Where(s => s.Status == "Active").ToList();
+            var active = activeSubs.Count;
+            var mrr = activeSubs.Sum(s => s.Cycle == "yearly" ? Math.Round(s.Amount / 12m, 2) : s.Amount);
+            var renewing = subs.Count(s => (s.Renewal.Date - Today).Days >= 0 && (s.Renewal.Date - Today).Days <= 30);
             var overdue = subs.Where(s => s.Payment == "Overdue").ToList();
 
             return new()
             {
-                new("ACTIVE SUBSCRIPTIONS", active.ToString(), $"{subs.Count} records", "bi-credit-card-2-front-fill", ""),
+                new("ACTIVE SUBSCRIPTIONS", active.ToString("N0", Inv), $"{subs.Count} records", "bi-credit-card-2-front-fill", ""),
                 new("MONTHLY RECURRING REVENUE", $"₱{mrr:N2}", "", "bi-cash-stack", ""),
-                new("RENEWING WITHIN 30 DAYS", renewing.ToString(), "", "bi-calendar-check-fill", "stat-icon-warn"),
-                new("OVERDUE PAYMENTS", overdue.Count.ToString(), $"₱{overdue.Sum(o => o.Amount):N2}", "bi-exclamation-triangle-fill", "stat-icon-danger"),
+                new("RENEWING WITHIN 30 DAYS", renewing.ToString("N0", Inv), "", "bi-calendar-check-fill", "stat-icon-warn"),
+                new("OVERDUE PAYMENTS", overdue.Count.ToString("N0", Inv), $"₱{overdue.Sum(o => o.Amount):N2}", "bi-exclamation-triangle-fill", "stat-icon-danger"),
             };
         }
     }
 
     List<Rev> RevenueByPlan => subs
+        .Where(s => s.Status == "Active")
         .GroupBy(s => s.Plan)
-        .Select(g => new Rev(g.Key, g.Sum(x => x.Amount)))
+        .Select(g => new Rev(g.Key, g.Sum(x => x.Cycle == "yearly" ? Math.Round(x.Amount / 12m, 2) : x.Amount)))
         .OrderBy(r => r.Plan == "Growth" ? 0 : r.Plan == "Cooperative Custom" ? 1 : r.Plan == "Enterprise" ? 2 : 3)
+        .ThenBy(r => r.Plan)
         .ToList();
 
     decimal AxisMax
     {
         get
         {
-            var max = RevenueByPlan.Count == 0 ? 4000 : RevenueByPlan.Max(r => r.Amount);
-            return Math.Max(4000, Math.Ceiling(max / 4000) * 4000);
+            var max = RevenueByPlan.Count == 0 ? 4000m : RevenueByPlan.Max(r => r.Amount);
+            return Math.Max(4000m, Math.Ceiling(max / 4000m) * 4000m);
         }
     }
 
-// Harmonized AgriNexus Logo Palette (Deep Forest Green, Leaf Green, & Earth Soil Brown)
     List<Slice> StatusSlices => new List<Slice>
     {
-        new("Active", subs.Count(s => s.Status == "Active"), "#1B5E34"),        
-        new("Expiring Soon", subs.Count(s => s.Status == "Expiring Soon"), "#4E8D2A"), 
-        new("Expired", subs.Count(s => s.Status == "Expired"), "#7A5230"),      
+        new("Active", subs.Count(s => s.Status == "Active"), "#1B5E34"),
+        new("Trial", subs.Count(s => s.Status == "Trial"), "#78BE3F"),
+        new("Expired", subs.Count(s => s.Status == "Expired"), "#5C3A1E"),
     }.Where(s => s.Count > 0).ToList();
 
     static string DaysText(DateTime renewal)
@@ -294,17 +483,88 @@
     static string StatusClass(string s) => s switch
     {
         "Active" => "pill-green",
-        "Expiring Soon" => "pill-yellow",
+        "Trial" => "pill-yellow",
         "Expired" => "pill-red",
         _ => "pill-gray"
     };
 
-    // ---------- ACTIONS ----------
-    void RecordRenewal(Subscription s)
+    async Task RecordRenewalAsync(SubscriptionItem s)
     {
-        var baseDate = s.Renewal < Today ? Today : s.Renewal;
-        s.Renewal = s.Cycle == "yearly" ? baseDate.AddYears(1) : baseDate.AddMonths(1);
-        s.Payment = "Paid";
-        s.Status = "Active";
+        renewingId = s.Id;
+        try
+        {
+            var baseDate = s.Renewal < Today ? Today : s.Renewal;
+            var nextRenewal = s.Cycle == "yearly" ? baseDate.AddYears(1) : baseDate.AddMonths(1);
+
+            if (s.DbEntity is Subscription subEntity)
+            {
+                subEntity.RenewalDate = nextRenewal;
+                subEntity.PaymentStatus = "Paid";
+                subEntity.Status = "Active";
+                await DbContext.SaveChangesAsync();
+            }
+            else if (s.DbEntity is Business bizEntity)
+            {
+                var trackedBiz = await DbContext.Businesses.FirstOrDefaultAsync(b => b.BusinessId == bizEntity.BusinessId);
+                if (trackedBiz != null)
+                {
+                    trackedBiz.Status = "Active";
+                    var bt = trackedBiz.GetType();
+                    SetDateProp(bt, trackedBiz, nextRenewal, "RenewalDate", "SubscriptionExpiry", "ExpiresAt");
+                    SetStringProp(bt, trackedBiz, "Paid", "PaymentStatus");
+                    await DbContext.SaveChangesAsync();
+                }
+            }
+
+            s.Renewal = nextRenewal;
+            s.Payment = "Paid";
+            s.Status = "Active";
+
+            toast = $"Renewal recorded for {s.Business} (next: {nextRenewal.ToString("MMM d, yyyy", Inv)}).";
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(3000);
+            toast = "";
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            toast = "Unable to record renewal: " + ex.Message;
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(3500);
+            toast = "";
+            await InvokeAsync(StateHasChanged);
+        }
+        finally
+        {
+            renewingId = null;
+        }
+    }
+
+    static string F(double d) => d.ToString("0.##", Inv);
+
+    static void SetStringProp(Type t, object obj, string value, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.CanWrite && p.PropertyType == typeof(string))
+            {
+                p.SetValue(obj, value);
+                return;
+            }
+        }
+    }
+
+    static void SetDateProp(Type t, object obj, DateTime value, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.CanWrite)
+            {
+                if (p.PropertyType == typeof(DateTime)) { p.SetValue(obj, value); return; }
+                if (p.PropertyType == typeof(DateTime?)) { p.SetValue(obj, (DateTime?)value); return; }
+            }
+        }
     }
 }

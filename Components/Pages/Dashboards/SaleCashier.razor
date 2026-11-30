@@ -1,313 +1,630 @@
 ﻿@page "/sales-cashier-dashboard"
+@using System.Collections
 @using System.Globalization
-
-<!-- BUSINESS / BRANCH FILTER -->
-<div class="filter-bar mb-4">
-    <div class="filter-box">
-        <i class="bi bi-buildings"></i>
-        <span class="filter-label">BUSINESS</span>
-        <select class="filter-select" @bind="business" @bind:after="OnBusinessChanged">
-            @foreach (var b in BusinessNames)
-            {
-                <option value="@b">@b</option>
-            }
-        </select>
-    </div>
-
-    <div class="filter-box">
-        <i class="bi bi-shop"></i>
-        <span class="filter-label">BRANCH</span>
-        <select class="filter-select" @bind="branch">
-            @foreach (var b in CurrentBranches)
-            {
-                <option value="@b">@b</option>
-            }
-        </select>
-    </div>
-</div>
+@using System.Reflection
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext Db
+@inject AgriNexus.Services.AuthService Auth
+@inject NavigationManager Nav
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
         <h2 class="page-title">Sales &amp; Cashier Dashboard</h2>
-        <p class="text-muted mb-0 page-sub">Sales transactions, collections, outstanding balances, and produce availability for your branch.</p>
+        <p class="text-muted mb-0 page-sub">
+            <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · <strong>@branchName</strong> · sales transactions, collections, balances, and produce availability.
+        </p>
     </div>
-    <div class="d-flex gap-2">
-        <a href="payments" class="btn-outline-lg">Collect payment</a>
-        <a href="sales" class="btn-primary-lg">New sale</a>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="dashboard-filter-wrap">
+            <i class="bi bi-funnel dashboard-filter-icon"></i>
+            <select class="dashboard-filter-select" value="@selectedPeriod" @onchange="OnPeriodChanged" aria-label="Filter period">
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="year">This Year</option>
+                <option value="all">All Time</option>
+            </select>
+            <i class="bi bi-chevron-down dashboard-filter-caret"></i>
+        </div>
+
+        <a href="payments" class="btn-outline-lg"><i class="bi bi-cash-coin text-success"></i> Collect payment</a>
+        <a href="sales" class="btn-primary-lg"><i class="bi bi-cart-plus"></i> New sale</a>
     </div>
 </div>
 
-<!-- STAT CARDS -->
-<div class="row g-3 mb-4">
-    @foreach (var s in Stats)
-    {
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="stat-card h-100">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <span class="card-title">@s.Title</span>
-                    <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
-                </div>
-                <div class="mt-3">
-                    <div class="card-value">@s.Value</div>
-                    <div class="text-muted small mt-1">@s.Note</div>
+@if (isLoading)
+{
+    <div class="panel">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading sales &amp; cashier dashboard...
+        </div>
+    </div>
+}
+else
+{
+    <!-- STAT CARDS -->
+    <div class="row g-3 mb-4">
+        @foreach (var s in Stats)
+        {
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="stat-card h-100">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <span class="card-title">@s.Title</span>
+                        <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
+                    </div>
+                    <div class="mt-3">
+                        <div class="card-value @s.ValueClass">@s.Value</div>
+                        <div class="text-muted small mt-1">@s.Note</div>
+                    </div>
                 </div>
             </div>
-        </div>
-    }
-</div>
-
-<!-- CHARTS -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-lg-6">
-        <div class="card-box h-100">
-            <div class="panel-title">Sales — last 7 days</div>
-            <div class="panel-sub">Daily sales value</div>
-
-            <svg viewBox="0 0 540 240" class="w-100" role="img" aria-label="Sales last 7 days">
-                @for (int i = 0; i <= 4; i++)
-                {
-                    var y = 20 + i * 45;
-                    var val = SalesMax / 4 * (4 - i);
-                    <g>
-                        <line x1="62" x2="530" y1="@y" y2="@y" stroke="#E2E8F0" stroke-dasharray="3 4" />
-                        <text x="52" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@AxisLabel(val)</text>
-                    </g>
-                }
-                <polyline points="@SalesPolyline" fill="none" stroke="#1F6B3B" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-                @for (int i = 0; i < SalesDays.Count; i++)
-                {
-                    var x = 62 + i * (468.0 / Math.Max(1, SalesDays.Count - 1));
-                    <g>
-                        <text x="@F(x)" y="220" text-anchor="middle" font-size="11" fill="#475569">@SalesDays[i].Label</text>
-                    </g>
-                }
-            </svg>
-        </div>
+        }
     </div>
 
-    <div class="col-12 col-lg-6">
-        <div class="card-box h-100">
-            <div class="panel-title">Top produce by sales value</div>
-            <div class="panel-sub">Best performing items</div>
-
-            <svg viewBox="0 0 540 260" class="w-100" role="img" aria-label="Top produce by sales value">
-                @for (int j = 0; j <= 4; j++)
-                {
-                    var gx = 130 + j * 100;
-                    var gv = ProduceMax / 4 * j;
-                    <g>
-                        <line x1="@gx" x2="@gx" y1="10" y2="230" stroke="#E2E8F0" stroke-dasharray="3 4" />
-                        <text x="@gx" y="250" text-anchor="middle" font-size="11" fill="#475569">@AxisLabel(gv)</text>
-                    </g>
-                }
-                @for (int i = 0; i < TopProduce.Count; i++)
-                {
-                    var p = TopProduce[i];
-                    var rowH = 220.0 / TopProduce.Count;
-                    var cy = 10 + i * rowH + rowH / 2;
-                    var bh = rowH * 0.7;
-                    var bw = (double)p.Value / ProduceMax * 400;
-                    <g>
-                        <rect x="130" y="@F(cy - bh / 2)" width="@F(bw)" height="@F(bh)" rx="4" fill="#62A834">
-                            <title>@p.Name — @p.Grade: @Peso(p.Value)</title>
-                        </rect>
-                        <text x="120" y="@F(cy - 3)" text-anchor="end" font-size="11" fill="#475569">
-                            <tspan x="120">@(p.Name + " —")</tspan>
-                            <tspan x="120" dy="13">@p.Grade</tspan>
-                        </text>
-                    </g>
-                }
-            </svg>
-        </div>
-    </div>
-</div>
-
-<!-- RECEIVABLES + PRODUCE AVAILABILITY -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-lg-6">
-        <div class="panel h-100">
-            <div class="panel-head d-flex justify-content-between align-items-start gap-2">
-                <div>
-                    <div class="panel-title">Receivables to follow up</div>
-                    <div class="panel-sub mb-0">Customers with a remaining balance</div>
+    <!-- CHARTS -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-6">
+            <div class="card-box h-100">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                        <div class="panel-title">Sales — last 7 days</div>
+                        <div class="panel-sub">@branchName · daily sales value</div>
+                    </div>
+                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-graph-up"></i></div>
                 </div>
-                <a href="payments" class="btn-pill">Payments</a>
+
+                <svg viewBox="0 0 540 240" class="w-100 mt-2" role="img" aria-label="Sales last 7 days">
+                    @for (int i = 0; i <= 4; i++)
+                    {
+                        var y = 20 + i * 45;
+                        var val = SalesMax / 4 * (4 - i);
+                        <g>
+                            <line x1="62" x2="530" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="3 4" />
+                            <text x="52" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@AxisLabel(val)</text>
+                        </g>
+                    }
+                    <polyline points="@SalesPolyline" fill="none" stroke="#1B5E34" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+                    @for (int i = 0; i < SalesDays.Count; i++)
+                    {
+                        var x = 62 + i * (468.0 / Math.Max(1, SalesDays.Count - 1));
+                        var y = 200 - (double)SalesDays[i].Amount / SalesMax * 180;
+                        <g>
+                            <circle cx="@F(x)" cy="@F(y)" r="3.5" fill="#FFFFFF" stroke="#78BE3F" stroke-width="2" />
+                            <text x="@F(x)" y="220" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">@SalesDays[i].Label</text>
+                        </g>
+                    }
+                </svg>
             </div>
-            <div class="table-wrap">
-                <table class="table data-table align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th>Sale no.</th>
-                            <th>Customer</th>
-                            <th>Total</th>
-                            <th>Balance</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var r in Receivables)
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="card-box h-100">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                        <div class="panel-title">Top produce by sales value</div>
+                        <div class="panel-sub">Best performing items (@PeriodLabel)</div>
+                    </div>
+                    <div class="stat-icon stat-icon-moss"><i class="bi bi-bar-chart-fill"></i></div>
+                </div>
+
+                @if (TopProduce.Count == 0)
+                {
+                    <div class="empty-state">
+                        <div class="empty-icon"><i class="bi bi-basket"></i></div>
+                        <div class="fw-semibold">No produce sales recorded</div>
+                    </div>
+                }
+                else
+                {
+                    <svg viewBox="0 0 540 260" class="w-100 mt-2" role="img" aria-label="Top produce by sales value">
+                        <defs>
+                            <linearGradient id="produceBarGrad" x1="0" y1="0" x2="1" y2="0">
+                                <stop offset="0%" stop-color="#1B5E34" />
+                                <stop offset="100%" stop-color="#78BE3F" />
+                            </linearGradient>
+                        </defs>
+
+                        @for (int j = 0; j <= 4; j++)
                         {
+                            var gx = 135 + j * 96;
+                            var gv = ProduceMax / 4 * j;
+                            <g>
+                                <line x1="@gx" x2="@gx" y1="10" y2="228" stroke="#E2ECE6" stroke-dasharray="3 4" />
+                                <text x="@gx" y="248" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">@AxisLabel(gv)</text>
+                            </g>
+                        }
+                        @for (int i = 0; i < TopProduce.Count; i++)
+                        {
+                            var p = TopProduce[i];
+                            var rowH = 218.0 / Math.Max(TopProduce.Count, 1);
+                            var cy = 10 + i * rowH + rowH / 2;
+                            var bh = Math.Min(34.0, rowH * 0.65);
+                            var bw = Math.Max(4.0, Math.Min((double)p.Value / ProduceMax * 384.0, 384.0));
+                            <g>
+                                <rect x="135" y="@F(cy - bh / 2)" width="@F(bw)" height="@F(bh)" rx="6" fill="url(#produceBarGrad)">
+                                    <title>@p.Name (@p.Grade): @Peso(p.Value)</title>
+                                </rect>
+                                @((MarkupString)$"<text x=\"{F(135 + bw + 6)}\" y=\"{F(cy + 4)}\" text-anchor=\"start\" font-size=\"10.5\" font-weight=\"700\" fill=\"#1B5E34\">{AxisLabel((double)p.Value)}</text>")
+                                <text x="125" y="@F(cy - 2)" text-anchor="end" font-size="11" font-weight="600" fill="#0A2B1D">
+                                    <tspan x="125">@p.Name</tspan>
+                                    <tspan x="125" dy="13" fill="#64748B">@p.Grade</tspan>
+                                </text>
+                            </g>
+                        }
+                    </svg>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- RECEIVABLES + PRODUCE AVAILABILITY -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-6">
+            <div class="panel h-100">
+                <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <div class="panel-title">Receivables to follow up</div>
+                        <div class="panel-sub mb-0">Customers with a remaining balance (@PeriodLabel)</div>
+                    </div>
+                    <a href="payments" class="btn-pill"><i class="bi bi-wallet2 text-success me-1"></i>Payments</a>
+                </div>
+                <div class="table-wrap">
+                    <table class="table data-table align-middle mb-0">
+                        <thead>
                             <tr>
-                                <td class="text-nowrap">@r.No</td>
-                                <td class="col-customer">@r.Customer</td>
-                                <td class="text-nowrap">@Peso(r.Total)</td>
-                                <td class="text-nowrap neg">@Peso(r.Balance)</td>
-                                <td><span class="pill @StatusClass(r)">@StatusText(r)</span></td>
+                                <th>Sale no.</th>
+                                <th>Customer</th>
+                                <th>Total</th>
+                                <th>Balance</th>
+                                <th>Status</th>
                             </tr>
-                        }
-                        @if (Receivables.Count == 0)
-                        {
-                            <tr><td colspan="5" class="text-center text-muted py-4">No outstanding balances.</td></tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-12 col-lg-6">
-        <div class="panel h-100">
-            <div class="panel-head d-flex justify-content-between align-items-start gap-2">
-                <div>
-                    <div class="panel-title">Produce availability</div>
-                    <div class="panel-sub mb-0">Harvested stock ready to sell</div>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in Receivables)
+                            {
+                                <tr>
+                                    <td class="text-nowrap"><span class="code-badge">@r.No</span></td>
+                                    <td class="col-customer fw-semibold">@r.Customer</td>
+                                    <td class="text-nowrap">@Peso(r.Total)</td>
+                                    <td class="text-nowrap neg">@Peso(r.Balance)</td>
+                                    <td><span class="pill @StatusClass(r)">@StatusText(r)</span></td>
+                                </tr>
+                            }
+                            @if (Receivables.Count == 0)
+                            {
+                                <tr><td colspan="5" class="text-center text-muted py-4">No outstanding balances.</td></tr>
+                            }
+                        </tbody>
+                    </table>
                 </div>
-                <i class="bi bi-cash-stack head-icon"></i>
             </div>
-            <div class="table-wrap">
-                <table class="table data-table align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th>Produce</th>
-                            <th>On hand</th>
-                            <th>Unit value</th>
-                            <th>Stock value</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var p in Availability)
-                        {
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="panel h-100">
+                <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                        <div class="panel-title">Produce availability</div>
+                        <div class="panel-sub mb-0">Harvested stock ready to sell · @branchName</div>
+                    </div>
+                    <div class="row-avatar"><i class="bi bi-cash-stack"></i></div>
+                </div>
+                <div class="table-wrap">
+                    <table class="table data-table align-middle mb-0">
+                        <thead>
                             <tr>
-                                <td class="col-produce">@p.Name — @p.Grade</td>
-                                <td class="text-nowrap">@p.OnHand @p.Unit</td>
-                                <td class="text-nowrap">@Peso(p.UnitValue)</td>
-                                <td class="text-nowrap">@Peso(p.OnHand * p.UnitValue)</td>
+                                <th>Produce</th>
+                                <th>On hand</th>
+                                <th>Unit value</th>
+                                <th>Stock value</th>
                             </tr>
-                        }
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in Availability)
+                            {
+                                <tr>
+                                    <td class="col-produce fw-semibold">@p.Name — @p.Grade</td>
+                                    <td class="text-nowrap">@Qty(p.OnHand) @p.Unit</td>
+                                    <td class="text-nowrap">@Peso(p.UnitValue)</td>
+                                    <td class="text-nowrap pos fw-bold">@Peso(p.OnHand * p.UnitValue)</td>
+                                </tr>
+                            }
+                            @if (Availability.Count == 0)
+                            {
+                                <tr><td colspan="4" class="text-center text-muted py-4">No produce stock available in this branch.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
-</div>
 
-<!-- RECENT SALES -->
-<div class="panel mb-4">
-    <div class="panel-head">
-        <div class="panel-title">Recent sales transactions</div>
-        <div class="panel-sub mb-0">Latest sales orders recorded at this branch</div>
-    </div>
-    <div class="table-wrap">
-        <table class="table data-table align-middle mb-0">
-            <thead>
-                <tr>
-                    <th>Sale no.</th>
-                    <th>Customer</th>
-                    <th>Date</th>
-                    <th>Total</th>
-                    <th>Paid</th>
-                    <th>Balance</th>
-                    <th>Method</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var r in RecentSales)
-                {
+    <!-- RECENT SALES -->
+    <div class="panel mb-4">
+        <div class="panel-head d-flex justify-content-between align-items-start gap-2">
+            <div>
+                <div class="panel-title">Recent sales transactions</div>
+                <div class="panel-sub mb-0">Latest sales orders recorded at @branchName (@PeriodLabel)</div>
+            </div>
+            <span class="pill pill-forest"><i class="bi bi-receipt me-1"></i>@FilteredSales.Count Orders</span>
+        </div>
+        <div class="table-wrap">
+            <table class="table data-table align-middle mb-0">
+                <thead>
                     <tr>
-                        <td class="text-nowrap">@r.No</td>
-                        <td class="col-customer">@r.Customer</td>
-                        <td class="text-nowrap">@r.Date.ToString("MMM d, yyyy", Inv)</td>
-                        <td class="text-nowrap">@Peso(r.Total)</td>
-                        <td class="text-nowrap">@Peso(r.Paid)</td>
-                        <td class="text-nowrap">@Peso(r.Balance)</td>
-                        <td>@r.Method</td>
-                        <td><span class="pill @StatusClass(r)">@StatusText(r)</span></td>
+                        <th>Sale no.</th>
+                        <th>Customer</th>
+                        <th>Date</th>
+                        <th>Total</th>
+                        <th>Paid</th>
+                        <th>Balance</th>
+                        <th>Method</th>
+                        <th>Status</th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var r in RecentSales)
+                    {
+                        <tr>
+                            <td class="text-nowrap"><span class="code-badge">@r.No</span></td>
+                            <td class="col-customer fw-semibold">@r.Customer</td>
+                            <td class="text-nowrap text-muted">@r.Date.ToString("MMM d, yyyy", Inv)</td>
+                            <td class="text-nowrap fw-semibold">@Peso(r.Total)</td>
+                            <td class="text-nowrap pos fw-semibold">@Peso(r.Paid)</td>
+                            <td class="text-nowrap @(r.Balance > 0 ? "neg" : "text-muted")">@Peso(r.Balance)</td>
+                            <td>@r.Method</td>
+                            <td><span class="pill @StatusClass(r)">@StatusText(r)</span></td>
+                        </tr>
+                    }
+                    @if (RecentSales.Count == 0)
+                    {
+                        <tr><td colspan="8" class="text-center text-muted py-4">No sales transactions for @PeriodLabel.ToLowerInvariant().</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </div>
-</div>
+}
 
 @code {
     // ---------- MODELS ----------
-    record Stat(string Title, string Value, string Note, string Icon, string IconClass);
+    record Stat(string Title, string Value, string Note, string Icon, string IconClass, string ValueClass = "");
     record DayAmt(DateTime Date, decimal Amount)
     {
         public string Label => Date.ToString("ddd", CultureInfo.InvariantCulture);
     }
     record SaleRow(string No, string Customer, DateTime Date, decimal Total, decimal Paid, string Method)
     {
-        public decimal Balance => Total - Paid;
+        public decimal Balance => Math.Max(0m, Total - Paid);
     }
     record ProduceSale(string Name, string Grade, decimal Value);
     record ProduceStock(string Name, string Grade, decimal OnHand, string Unit, decimal UnitValue);
 
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    // ---------- FILTER STATE ----------
-    string business = "Verdant Agri Ventures";
-    string branch = "North Field Branch";
+    bool isLoading = true;
+    string selectedPeriod = "month";
 
-    static readonly string[] BusinessNames =
+    long businessId;
+    long activeBranchId;
+    string businessName = "AgriNexus";
+    string branchName = "Assigned Branch";
+
+    List<Branch> rawBranches = new();
+    List<Plot> rawPlots = new();
+    List<SalesOrder> rawSalesOrders = new();
+    List<SalesItem> rawSalesItems = new();
+    Dictionary<int, decimal> saleItemTotals = new();
+    Dictionary<long, string> customerNames = new();
+    List<InventoryItem> rawInventoryItems = new();
+    List<HarvestRecord> rawHarvests = new();
+
+    string PeriodLabel => selectedPeriod switch
     {
-        "Sunrise Rice Farmers Coop", "Green Valley Farms", "Verdant Agri Ventures",
-        "Harvest Hills Agri Corp", "Bicol River Organic Growers",
+        "today" => "Today",
+        "week" => "This Week",
+        "year" => "This Year",
+        "all" => "All Time",
+        _ => "This Month"
     };
 
-    // TODO: kuhaa sa database ang branches kada business
-    static readonly Dictionary<string, string[]> BranchesByBusiness = new()
+    protected override async Task OnInitializedAsync()
     {
-        ["Verdant Agri Ventures"] = new[] { "North Field Branch", "South Valley Branch", "Central Packing Branch" },
-    };
+        try
+        {
+            await ResolveBranchScopeAsync();
+            await LoadSalesCashierDataAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
 
-    string[] CurrentBranches =>
-        BranchesByBusiness.TryGetValue(business, out var b) ? b : new[] { "Main Branch" };
-
-    void OnBusinessChanged() => branch = CurrentBranches[0];
-
-    // ---------- TEMPORARY DATA (North Field Branch, ilisi sa database later) ----------
-    // Total sales: ₱50,680 (mohaum sa North Field sa Branch performance)
-    readonly List<SaleRow> sales = new()
+    async Task OnPeriodChanged(ChangeEventArgs e)
     {
-        new("SO-0013", "Walk-in customers",       new(2026, 10, 23), 2600,  2600,  "Cash"),
-        new("SO-0011", "Bayanihan Trading",       new(2026, 10, 18), 11100, 11100, "Bank"),
-        new("SO-0009", "Verdant Fresh Retail",    new(2026, 10, 6),  9880,  9880,  "Gcash"),
-        new("SO-0007", "Walk-in customers",       new(2026, 9, 14),  4680,  4680,  "Cash"),
-        new("SO-0005", "Barangay Nutrition Program", new(2026, 8, 21), 7920, 7920, "Bank"),
-        new("SO-0003", "Verdant Fresh Retail",    new(2026, 7, 19),  5700,  3000,  "Cash"),
-        new("SO-0001", "Bayanihan Trading",       new(2026, 6, 25),  8800,  8800,  "Cash"),
-    };
+        selectedPeriod = e.Value?.ToString() ?? "month";
+        await InvokeAsync(StateHasChanged);
+    }
 
-    // Total: ₱50,680 (parehas sa total sa sales sa ibabaw)
-    readonly List<ProduceSale> produceSales = new()
+    async Task ResolveBranchScopeAsync()
     {
-        new("Cabbage",   "Grade A", 38950),
-        new("Rice",      "Grade A", 8850),
-        new("Ampalaya",  "Grade A", 2880),
-    };
+        User? currentUser = null;
 
-    readonly List<ProduceStock> availability = new()
+        if (Auth.CurrentUserId > 0)
+        {
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UserId == Auth.CurrentUserId);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserEmail))
+        {
+            var cleanEmail = Auth.CurrentUserEmail.Trim().ToLower();
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+        {
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => (u.FName + " " + u.LName) == Auth.CurrentUserName
+                                       || u.FName == Auth.CurrentUserName);
+        }
+
+        if (currentUser?.BusinessId != null && currentUser.BusinessId.Value > 0)
+        {
+            businessId = currentUser.BusinessId.Value;
+        }
+        else
+        {
+            var firstBiz = await Db.Businesses
+                .AsNoTracking()
+                .Where(b => !b.IsArchived)
+                .OrderBy(b => b.BusinessId)
+                .FirstOrDefaultAsync();
+            businessId = firstBiz?.BusinessId ?? 0;
+        }
+
+        var biz = await Db.Businesses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.BusinessId == businessId && !b.IsArchived);
+        if (!string.IsNullOrWhiteSpace(biz?.BusinessName))
+            businessName = biz.BusinessName.Trim();
+
+        rawBranches = await Db.Branches
+            .AsNoTracking()
+            .Where(b => b.BusinessId == businessId)
+            .OrderBy(b => b.BranchName)
+            .ToListAsync();
+
+        if (currentUser?.BranchId.HasValue == true && currentUser.BranchId.Value > 0)
+        {
+            activeBranchId = currentUser.BranchId.Value;
+        }
+        else
+        {
+            activeBranchId = rawBranches.FirstOrDefault()?.BranchId ?? 0L;
+        }
+
+        var matchedBranch = rawBranches.FirstOrDefault(b => b.BranchId == activeBranchId);
+        branchName = matchedBranch?.BranchName ?? (activeBranchId > 0 ? $"Branch #{activeBranchId}" : "Main Branch");
+    }
+
+    async Task LoadSalesCashierDataAsync()
     {
-        new("Cabbage", "Grade A", 1170, "kg", 38),
-    };
+        var branchIds = rawBranches.Select(b => b.BranchId).ToList();
+
+        var farms = await Db.Farms
+            .AsNoTracking()
+            .Where(f => f.BranchId == activeBranchId)
+            .ToListAsync();
+
+        var farmIds = farms.Select(f => f.FarmId).ToList();
+        rawPlots = await Db.Plots
+            .AsNoTracking()
+            .Where(p => farmIds.Contains(p.FarmId))
+            .ToListAsync();
+
+        // Optional Customers lookup via reflection if DbSet exists
+        customerNames.Clear();
+        var custProp = Db.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("Customers", StringComparison.OrdinalIgnoreCase));
+
+        if (custProp?.GetValue(Db) is IQueryable custQuery)
+        {
+            var custList = await custQuery.Cast<object>().ToListAsync();
+            foreach (var c in custList)
+            {
+                var ct = c.GetType();
+                var id = GetLongProp(ct, c, "CustomerId", "Id") ?? 0;
+                var name = GetStringProp(ct, c, "CustomerName", "FullName", "Name");
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    var fn = GetStringProp(ct, c, "FName", "FirstName");
+                    var ln = GetStringProp(ct, c, "LName", "LastName");
+                    name = $"{fn} {ln}".Trim();
+                }
+                if (id > 0 && !string.IsNullOrWhiteSpace(name))
+                    customerNames[id] = name;
+            }
+        }
+
+        rawSalesOrders = await Db.SalesOrders
+            .AsNoTracking()
+            .Where(s => s.BranchId == activeBranchId || (s.BranchId == 0 && branchIds.Contains(activeBranchId)))
+            .OrderByDescending(s => s.SaleDate)
+            .ToListAsync();
+
+        var orderIds = rawSalesOrders.Select(s => s.SaleId).ToHashSet();
+        rawSalesItems = await Db.SalesItems
+            .AsNoTracking()
+            .Where(si => orderIds.Contains(si.SaleId))
+            .ToListAsync();
+
+        saleItemTotals = rawSalesItems
+            .GroupBy(si => si.SaleId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Subtotal));
+
+        rawInventoryItems = await Db.InventoryItems
+            .AsNoTracking()
+            .Where(i => i.BusinessId == businessId
+                     && !i.IsArchived
+                     && (!i.BranchId.HasValue || i.BranchId.Value == 0 || i.BranchId.Value == activeBranchId))
+            .ToListAsync();
+
+        rawHarvests = await Db.HarvestRecords
+            .AsNoTracking()
+            .Where(h => h.BusinessId == businessId)
+            .OrderByDescending(h => h.HarvestDate)
+            .ToListAsync();
+    }
+
+    bool IsInSelectedPeriod(DateTime date)
+    {
+        if (selectedPeriod == "all") return true;
+        var d = date.Date;
+        var today = DateTime.Today;
+
+        return selectedPeriod switch
+        {
+            "today" => d == today,
+            "week" => GetWeekStart(d) == GetWeekStart(today),
+            "year" => d.Year == today.Year,
+            _ => d.Year == today.Year && d.Month == today.Month,
+        };
+    }
+
+    static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Monday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
+
+    decimal OrderTotal(SalesOrder s)
+    {
+        if (s.NetAmount > 0) return s.NetAmount;
+        var computed = s.GrossAmount - s.DiscountAmount + s.TaxAmount;
+        if (computed > 0) return computed;
+        if (saleItemTotals.TryGetValue(s.SaleId, out var itemsSum) && itemsSum > 0) return itemsSum;
+        return s.AmountPaid;
+    }
+
+    string ResolveCustomerName(SalesOrder s)
+    {
+        var direct = GetStringProp(s.GetType(), s, "CustomerName", "BuyerName");
+        if (!string.IsNullOrWhiteSpace(direct)) return direct;
+
+        if (s.CustomerId > 0 && customerNames.TryGetValue(s.CustomerId, out var mapped))
+            return mapped;
+
+        return s.CustomerId > 0 ? $"Customer #{s.CustomerId}" : "Walk-in customers";
+    }
+
+    string ResolvePaymentMethod(SalesOrder s)
+    {
+        var method = GetStringProp(s.GetType(), s, "PaymentMethod", "Method", "PaymentType");
+        return string.IsNullOrWhiteSpace(method) ? "Cash" : method;
+    }
 
     // ---------- COMPUTED ----------
-    List<SaleRow> RecentSales => sales.OrderByDescending(r => r.Date).Take(7).ToList();
-    List<SaleRow> Receivables => sales.Where(r => r.Balance > 0).OrderByDescending(r => r.Balance).ToList();
-    List<ProduceSale> TopProduce => produceSales.OrderByDescending(p => p.Value).Take(3).ToList();
-    List<ProduceStock> Availability => availability;
+    List<SalesOrder> ActiveBranchOrders => rawSalesOrders
+        .Where(s => !string.Equals(s.Status, "Voided", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    List<SalesOrder> FilteredSalesOrders => ActiveBranchOrders
+        .Where(s => IsInSelectedPeriod(s.SaleDate))
+        .ToList();
+
+    List<SaleRow> FilteredSales => FilteredSalesOrders
+        .Select(s => new SaleRow(
+            string.IsNullOrWhiteSpace(s.ReferenceNumber) ? $"SO-{s.SaleId:D4}" : s.ReferenceNumber,
+            ResolveCustomerName(s),
+            s.SaleDate,
+            OrderTotal(s),
+            s.AmountPaid,
+            ResolvePaymentMethod(s)
+        ))
+        .ToList();
+
+    List<SaleRow> RecentSales => FilteredSales.OrderByDescending(r => r.Date).Take(7).ToList();
+
+    List<SaleRow> Receivables => FilteredSales
+        .Where(r => r.Balance > 0)
+        .OrderByDescending(r => r.Balance)
+        .ToList();
+
+    List<ProduceSale> TopProduce
+    {
+        get
+        {
+            var periodSaleIds = FilteredSalesOrders.Select(s => s.SaleId).ToHashSet();
+            var invLookup = rawInventoryItems.ToDictionary(i => i.ItemId);
+
+            var grouped = rawSalesItems
+                .Where(si => periodSaleIds.Contains(si.SaleId))
+                .Select(si =>
+                {
+                    invLookup.TryGetValue(si.ItemId, out var inv);
+                    var rawName = GetStringProp(si.GetType(), si, "ItemName", "ProductName") ?? inv?.ItemName ?? $"Item #{si.ItemId}";
+                    var grade = GetStringProp(si.GetType(), si, "Grade", "QualityGrade") ?? "Grade A";
+                    var val = si.Subtotal > 0 ? si.Subtotal : si.Quantity * si.UnitPrice;
+                    return new { Name = rawName, Grade = grade, Value = val };
+                })
+                .GroupBy(x => new { x.Name, x.Grade })
+                .Select(g => new ProduceSale(g.Key.Name, g.Key.Grade, g.Sum(x => x.Value)))
+                .Where(x => x.Value > 0)
+                .OrderByDescending(p => p.Value)
+                .Take(3)
+                .ToList();
+
+            return grouped;
+        }
+    }
+
+    List<ProduceStock> Availability
+    {
+        get
+        {
+            var produceItems = rawInventoryItems
+                .Where(i => string.Equals((i.Category ?? "").Trim(), "Produce", StringComparison.OrdinalIgnoreCase) && i.QuantityOnHand > 0)
+                .Select(i => new ProduceStock(
+                    i.ItemName,
+                    GetStringProp(i.GetType(), i, "Grade", "QualityGrade") ?? "Grade A",
+                    i.QuantityOnHand,
+                    string.IsNullOrWhiteSpace(i.Unit) ? "kg" : i.Unit,
+                    i.SellingPrice > 0 ? i.SellingPrice : i.UnitCost
+                ))
+                .ToList();
+
+            if (produceItems.Count > 0) return produceItems;
+
+            var plotIds = rawPlots.Select(p => p.PlotId).ToHashSet();
+            return rawHarvests
+                .Where(h =>
+                {
+                    if (!string.Equals(h.Status, "Approved", StringComparison.OrdinalIgnoreCase)) return false;
+                    var hBranchId = GetLongProp(h.GetType(), h, "BranchId");
+                    if (hBranchId.HasValue && hBranchId.Value > 0) return hBranchId.Value == activeBranchId;
+                    var hPlotId = GetLongProp(h.GetType(), h, "PlotId");
+                    return hPlotId.HasValue && plotIds.Contains((int)hPlotId.Value);
+                })
+                .Where(h => h.QuantityKg > 0)
+                .Select(h => new ProduceStock(
+                    GetStringProp(h.GetType(), h, "CropName", "Crop", "ProduceName") ?? "Harvested Produce",
+                    GetStringProp(h.GetType(), h, "Grade", "QualityGrade") ?? "Grade A",
+                    h.QuantityKg,
+                    "kg",
+                    h.SellingPrice > 0 ? h.SellingPrice : h.UnitValue
+                ))
+                .ToList();
+        }
+    }
 
     List<DayAmt> SalesDays
     {
@@ -316,26 +633,31 @@
             var today = DateTime.Today;
             return Enumerable.Range(0, 7)
                 .Select(i => today.AddDays(i - 6))
-                .Select(d => new DayAmt(d, sales.Where(r => r.Date.Date == d).Sum(r => r.Total)))
+                .Select(d => new DayAmt(d, ActiveBranchOrders
+                    .Where(r => r.SaleDate.Date == d)
+                    .Sum(OrderTotal)))
                 .ToList();
         }
     }
 
-    // Axis: minimum 4 (₱0-₱4), kung naay data i-round up sa 4,000
     double SalesMax
     {
         get
         {
-            var max = (double)SalesDays.Max(d => d.Amount);
+            var max = SalesDays.Count > 0 ? (double)SalesDays.Max(d => d.Amount) : 0;
             return max <= 4 ? 4 : Math.Ceiling(max / 4000) * 4000;
         }
     }
 
-    // Horizontal bar axis: i-round up sa 10K (4 ka intervals)
-    double ProduceMax =>
-        Math.Max(10000, Math.Ceiling((double)TopProduce.Max(p => p.Value) / 10000) * 10000);
+    double ProduceMax
+    {
+        get
+        {
+            var max = TopProduce.Count > 0 ? (double)TopProduce.Max(p => p.Value) : 0;
+            return Math.Max(10000, Math.Ceiling(max / 10000) * 10000);
+        }
+    }
 
-    // Line: x 62..530, y 20..200
     string SalesPolyline
     {
         get
@@ -352,30 +674,59 @@
     {
         get
         {
-            var now = DateTime.Today;
-            var todaySales = sales.Where(r => r.Date.Date == now).ToList();
-            var monthSales = sales.Where(r => r.Date.Year == now.Year && r.Date.Month == now.Month).ToList();
-            var monthPaid = monthSales.Where(r => r.Paid > 0).ToList();
+            var today = DateTime.Today;
+            var todayOrders = ActiveBranchOrders.Where(r => r.SaleDate.Date == today).ToList();
+            var periodOrders = FilteredSalesOrders;
+            var periodPaidOrders = periodOrders.Where(r => r.AmountPaid > 0).ToList();
+            var periodReceivables = Receivables;
 
             return new()
             {
-                new("SALES TODAY", Peso(todaySales.Sum(r => r.Total)), Txn(todaySales.Count), "bi-cart", ""),
-                new("SALES THIS MONTH", Peso(monthSales.Sum(r => r.Total)), Txn(monthSales.Count), "bi-graph-up-arrow", "stat-icon-plain stat-icon-green"),
-                new("COLLECTIONS THIS MONTH", Peso(monthPaid.Sum(r => r.Paid)),
-                    monthPaid.Count + (monthPaid.Count == 1 ? " payment received" : " payments received"), "bi-wallet2", ""),
-                new("OUTSTANDING BALANCES", Peso(Receivables.Sum(r => r.Balance)), Receivables.Count + " unpaid or partial", "bi-exclamation-triangle", "stat-icon-warn"),
+                new("SALES TODAY", Peso(todayOrders.Sum(OrderTotal)), Txn(todayOrders.Count), "bi-cart", ""),
+                new($"SALES ({PeriodLabel.ToUpperInvariant()})", Peso(periodOrders.Sum(OrderTotal)), Txn(periodOrders.Count), "bi-graph-up-arrow", "stat-icon-leaf", periodOrders.Sum(OrderTotal) > 0 ? "pos" : ""),
+                new($"COLLECTIONS ({PeriodLabel.ToUpperInvariant()})", Peso(periodPaidOrders.Sum(r => r.AmountPaid)),
+                    periodPaidOrders.Count + (periodPaidOrders.Count == 1 ? " payment received" : " payments received"),
+                    "bi-wallet2", "stat-icon-moss", periodPaidOrders.Sum(r => r.AmountPaid) > 0 ? "pos" : ""),
+                new("OUTSTANDING BALANCES", Peso(periodReceivables.Sum(r => r.Balance)),
+                    periodReceivables.Count + " unpaid or partial",
+                    "bi-exclamation-triangle", periodReceivables.Count > 0 ? "stat-icon-earth" : "stat-icon-leaf", periodReceivables.Count > 0 ? "neg" : ""),
             };
         }
     }
 
     // ---------- HELPERS ----------
+    static long? GetLongProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && long.TryParse(p.GetValue(obj)?.ToString(), out var v)) return v;
+        }
+        return null;
+    }
+
+    static string? GetStringProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                var v = p.GetValue(obj)?.ToString();
+                if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            }
+        }
+        return null;
+    }
+
     static string F(double d) => d.ToString("0.##", Inv);
     static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
+    static string Qty(decimal v) => v.ToString("#,##0.##", Inv);
     static string Txn(int n) => n + (n == 1 ? " transaction" : " transactions");
 
     static string AxisLabel(double v) =>
         v >= 1000 ? "₱" + (v / 1000).ToString("0.#", Inv) + "K" : "₱" + v.ToString("0", Inv);
 
     static string StatusText(SaleRow r) => r.Balance <= 0 ? "Paid" : r.Paid > 0 ? "Partial" : "Unpaid";
-    static string StatusClass(SaleRow r) => r.Balance <= 0 ? "pill-green" : r.Paid > 0 ? "pill-yellow" : "pill-red";
+    static string StatusClass(SaleRow r) => r.Balance <= 0 ? "pill-forest" : r.Paid > 0 ? "pill-earth" : "pill-red";
 }

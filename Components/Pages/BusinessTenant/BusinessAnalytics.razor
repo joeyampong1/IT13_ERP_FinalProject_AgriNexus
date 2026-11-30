@@ -104,9 +104,14 @@
             </div>
             <div class="col-12 col-md-2">
                 <label class="form-label d-none d-md-block">&nbsp;</label>
-                <button type="button" class="btn-generate w-100" @onclick="GeneratePdfReportAsync" disabled="@generating">
-                    <i class="bi bi-file-earmark-pdf-fill"></i> @(generating ? "Generating…" : "PDF")
-                </button>
+                <div class="d-flex gap-1">
+                    <button type="button" class="btn-generate flex-fill" @onclick="GeneratePdfReportAsync" disabled="@generating" title="Print / Save as PDF">
+                        <i class="bi bi-printer-fill"></i> @(generating ? "…" : "PDF")
+                    </button>
+                    <button type="button" class="btn-outline-lg px-2" @onclick="DownloadReportHtmlAsync" disabled="@generating" title="Download Report">
+                        <i class="bi bi-download"></i>
+                    </button>
+                </div>
             </div>
         </div>
         @if (!string.IsNullOrEmpty(genError))
@@ -907,26 +912,16 @@ else
 
         // Inventory snapshot via DbSet reflection
         inventorySnapshot.Clear();
-        var invProp = DbContext.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .FirstOrDefault(p => p.Name.Equals("InventoryItems", StringComparison.OrdinalIgnoreCase)
-                              || p.Name.Equals("Inventories", StringComparison.OrdinalIgnoreCase)
-                              || p.Name.Equals("Products", StringComparison.OrdinalIgnoreCase));
+        var dbInvItems = await DbContext.InventoryItems
+            .AsNoTracking()
+            .Where(i => i.BusinessId == currentBusinessId && !i.IsArchived && i.QuantityOnHand > 0)
+            .ToListAsync();
 
-        if (invProp?.GetValue(DbContext) is IQueryable rawInvQuery)
+        foreach (var item in dbInvItems)
         {
-            var invList = await rawInvQuery.Cast<object>().ToListAsync();
-            foreach (var item in invList)
-            {
-                var it = item.GetType();
-                var name = GetStringProp(it, item, "ItemName", "ProductName", "Name", "Title") ?? "Inventory Item";
-                var qty = GetDecimalProp(it, item, "QuantityOnHand", "Quantity", "StockQty", "AvailableQty", "CurrentStock");
-                var price = GetDecimalProp(it, item, "SellingPrice", "UnitPrice", "Price", "UnitCost", "CostPrice");
-                var bId = GetLongProp(it, item, "BranchId");
-                if (qty > 0)
-                {
-                    inventorySnapshot.Add((name, qty, price, Math.Round(qty * price, 2), bId));
-                }
-            }
+            var unitPrice = item.SellingPrice > 0m ? item.SellingPrice : item.UnitCost;
+            var totalVal = Math.Round(item.QuantityOnHand * unitPrice, 2, MidpointRounding.AwayFromZero);
+            inventorySnapshot.Add((item.ItemName, item.QuantityOnHand, unitPrice, totalVal, item.BranchId));
         }
 
         // Scoped items for active display filters
@@ -1426,36 +1421,42 @@ else
                 salableVal);
 
             await JS.InvokeVoidAsync("eval", @"
-                if (typeof window.openPdfPrintWindow !== 'function') {
-                    window.openPdfPrintWindow = function (htmlContent) {
-                        const win = window.open('', '_blank', 'width=900,height=700');
-                        if (win) {
-                            win.document.open();
-                            win.document.write(htmlContent);
-                            win.document.close();
+                window.openPdfPrintWindow = function (htmlContent) {
+                    const existing = document.getElementById('agrinexus-pdf-frame');
+                    if (existing) existing.remove();
+
+                    const iframe = document.createElement('iframe');
+                    iframe.id = 'agrinexus-pdf-frame';
+                    iframe.style.position = 'fixed';
+                    iframe.style.right = '0';
+                    iframe.style.bottom = '0';
+                    iframe.style.width = '1px';
+                    iframe.style.height = '1px';
+                    iframe.style.opacity = '0';
+                    iframe.style.border = '0';
+                    document.body.appendChild(iframe);
+
+                    const win = iframe.contentWindow;
+                    const doc = win && win.document;
+                    if (!win || !doc) return;
+
+                    doc.open();
+                    doc.write(htmlContent);
+                    doc.close();
+
+                    setTimeout(() => {
+                        try {
                             win.focus();
-                            setTimeout(() => { win.print(); }, 300);
-                            return;
+                            win.print();
+                        } catch (e) {
+                            console.error('Print error:', e);
                         }
-                        const iframe = document.createElement('iframe');
-                        iframe.style.position = 'fixed';
-                        iframe.style.right = '0';
-                        iframe.style.bottom = '0';
-                        iframe.style.width = '0';
-                        iframe.style.height = '0';
-                        iframe.style.border = '0';
-                        document.body.appendChild(iframe);
-                        const doc = iframe.contentWindow.document;
-                        doc.open();
-                        doc.write(htmlContent);
-                        doc.close();
-                        iframe.contentWindow.focus();
                         setTimeout(() => {
-                            iframe.contentWindow.print();
-                            setTimeout(() => iframe.remove(), 1000);
-                        }, 300);
-                    };
-                }
+                            const frame = document.getElementById('agrinexus-pdf-frame');
+                            if (frame) frame.remove();
+                        }, 2000);
+                    }, 300);
+                };
             ");
 
             await JS.InvokeVoidAsync("openPdfPrintWindow", html);
@@ -1469,6 +1470,139 @@ else
         catch (Exception ex)
         {
             genError = "Unable to generate PDF: " + ex.Message;
+        }
+        finally
+        {
+            generating = false;
+        }
+    }
+
+    async Task DownloadReportHtmlAsync()
+    {
+        genError = "";
+        if (endDate.Date < startDate.Date)
+        {
+            genError = "End date can’t be earlier than the start date.";
+            return;
+        }
+
+        generating = true;
+        try
+        {
+            long? genBranchId = null;
+            if (!canSelectBranch && assignedBranchId.HasValue)
+                genBranchId = assignedBranchId.Value;
+            else if (long.TryParse(reportBranchIdStr, out var bid) && bid > 0)
+                genBranchId = bid;
+
+            var branchLabel = genBranchId.HasValue
+                ? branchNames.GetValueOrDefault(genBranchId.Value, "Selected Branch")
+                : "All Branches";
+
+            var defaultBranchId = businessBranches.FirstOrDefault()?.BranchId ?? 0L;
+
+            var rangeOrders = rawOrders.Where(s =>
+            {
+                var bId = s.BranchId == 0 ? defaultBranchId : s.BranchId;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && s.SaleDate.Date >= startDate.Date
+                    && s.SaleDate.Date <= endDate.Date;
+            }).ToList();
+
+            var rangeExpenses = rawExpenses.Where(e =>
+            {
+                var bId = e.BranchId == 0 ? defaultBranchId : e.BranchId;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && e.ExpenseDate.Date >= startDate.Date
+                    && e.ExpenseDate.Date <= endDate.Date;
+            }).ToList();
+
+            var plotById = rawPlots.ToDictionary(p => p.PlotId, p => p);
+            var rangeHarvests = rawHarvests.Where(h =>
+            {
+                var hBranchId = GetLongProp(h.GetType(), h, "BranchId");
+                long bId = hBranchId.HasValue && hBranchId.Value > 0 ? hBranchId.Value : defaultBranchId;
+                var hPlotId = (int)(GetLongProp(h.GetType(), h, "PlotId") ?? 0);
+                if (hPlotId > 0 && plotById.TryGetValue(hPlotId, out var p) && farmToBranch.TryGetValue(p.FarmId, out var fb))
+                    bId = fb;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && h.HarvestDate.Date >= startDate.Date
+                    && h.HarvestDate.Date <= endDate.Date;
+            }).ToList();
+
+            var rangeInv = inventorySnapshot
+                .Where(x => !genBranchId.HasValue || !x.BranchId.HasValue || x.BranchId.Value == genBranchId.Value)
+                .ToList();
+
+            var grossSales = rangeOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+            var netSales = rangeOrders.Sum(OrderTotal);
+            var taxTotal = rangeOrders.Sum(s => s.TaxAmount > 0
+                ? s.TaxAmount
+                : Math.Round(OrderTotal(s) - (OrderTotal(s) / 1.12m), 2, MidpointRounding.AwayFromZero));
+            var expTotal = rangeExpenses.Sum(e => e.Amount);
+            var netIncome = netSales - expTotal;
+            var prodCost = rangeHarvests.Sum(h => h.QuantityKg * h.UnitValue);
+            if (prodCost <= 0) prodCost = expTotal;
+            var salableVal = rangeInv.Count > 0
+                ? rangeInv.Sum(x => x.TotalValue)
+                : rangeHarvests.Where(h => string.Equals(h.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+                    .Sum(h => h.QuantityKg * (h.SellingPrice > 0 ? h.SellingPrice : h.UnitValue));
+
+            var html = BuildPdfHtml(
+                        reportType,
+                        branchLabel,
+                        rangeOrders,
+                        rangeExpenses,
+                        rangeHarvests,
+                        rangeInv,
+                        grossSales,
+                        netSales,
+                        taxTotal,
+                        expTotal,
+                        netIncome,
+                        prodCost,
+                        salableVal);
+
+            var a4PreviewCss = @"
+        <style>
+          @media screen {
+            html { background: #E5E7EB; padding: 20px 0; }
+            body { max-width: 210mm; min-height: 297mm; margin: 0 auto !important; padding: 14mm !important; background: #FFFFFF; box-shadow: 0 4px 20px rgba(0,0,0,0.12); box-sizing: border-box; }
+          }
+          th, .badge, .kpi { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        </style>";
+
+            var printableHtml = html.Replace("</head>", a4PreviewCss + "\n</head>");
+
+            var safeFileName = $"{reportType}_{branchLabel}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}"
+                .Replace(" ", "_")
+                .Replace("&", "and") + ".html";
+
+            await JS.InvokeVoidAsync("eval", @"
+            window.downloadAgriNexusReport = function (filename, htmlContent) {
+                const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            };
+        ");
+
+            await JS.InvokeVoidAsync("downloadAgriNexusReport", safeFileName, printableHtml);
+
+            toast = $"Downloaded {safeFileName}.";
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(3500);
+            toast = "";
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            genError = "Unable to download report: " + ex.Message;
         }
         finally
         {
@@ -1523,14 +1657,14 @@ else
         var safeBranch = System.Net.WebUtility.HtmlEncode(branchLabel);
         var safeType = System.Net.WebUtility.HtmlEncode(type);
 
-        var logoSrc = GetLogoDataUri();
+var logoSrc = GetLogoDataUri();
         var brandLockupHtml = $@"
             <div style=""display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px;margin-bottom:10px;"">
                 <img src=""{System.Net.WebUtility.HtmlEncode(logoSrc)}"" alt=""AgriNexus Logo"" style=""height:42px;max-width:120px;object-fit:contain;display:block;"" />
                 <div style=""font-size:18px;font-weight:900;letter-spacing:-0.5px;line-height:1.1;"">
                     <span style=""color:#0A2B1D;"">Agri</span><span style=""color:#78BE3F;"">Nexus</span>
                 </div>
-                <div style=""font-size:12px;font-weight:700;color:#1B5E34;"">{safeBiz}</div>
+                <div style=""font-size:12px;font-weight:700;color:#1B5E34;"">{safeBranch}</div>
             </div>";
 
         var collectedTotal = rOrders.Sum(s => s.AmountPaid);
@@ -1540,8 +1674,18 @@ else
         var stockQtySum = rInv.Count > 0 ? rInv.Sum(x => x.Qty) : salableStockQtyTotal;
         var stockItemsSum = rInv.Count > 0 ? rInv.Count : salableStockItemsCount;
 
+        bool isBranchReport = type.Contains("Branch", StringComparison.OrdinalIgnoreCase);
+        bool isExpenseOrProdCostReport = type.Contains("Expense", StringComparison.OrdinalIgnoreCase)
+                                     || type.Contains("Production Cost", StringComparison.OrdinalIgnoreCase);
+
+        string kpiGridCols = isBranchReport
+            ? "repeat(6, 1fr)"
+            : (isExpenseOrProdCostReport ? "repeat(2, 1fr)" : "repeat(4, 1fr)");
+
         string kpi1Label, kpi1Val, kpi2Label, kpi2Val, kpi3Label, kpi3Val, kpi4Label, kpi4Val;
+        string kpi5Label = "", kpi5Val = "", kpi6Label = "", kpi6Val = "";
         string kpi2Color = "#5C3A1E", kpi3Color = "#1B5E34", kpi4Color = "#2E7D43";
+        string kpi5Color = "#1B5E34", kpi6Color = "#0A2B1D";
 
         if (type.Contains("Collection", StringComparison.OrdinalIgnoreCase))
         {
@@ -1567,16 +1711,17 @@ else
             kpi4Label = "Net Sales";
             kpi4Val = Peso(netSales);
         }
-        else if (type.Contains("Expense", StringComparison.OrdinalIgnoreCase) || type.Contains("Production Cost", StringComparison.OrdinalIgnoreCase))
+        else if (isExpenseOrProdCostReport)
         {
-            kpi1Label = "Total Expenses";
-            kpi1Val = Peso(expTotal);
-            kpi2Label = "Production Cost";
-            kpi2Val = Peso(prodCost);
-            kpi3Label = "Net Income";
-            kpi3Val = PesoSigned(netIncome);
-            kpi4Label = "Expense Entries";
-            kpi4Val = rExpenses.Count.ToString();
+            kpi1Label = "Expense Entries";
+            kpi1Val = rExpenses.Count.ToString();
+            kpi2Label = "Total Amount";
+            kpi2Val = Peso(expTotal);
+            kpi2Color = "#5C3A1E";
+            kpi3Label = "";
+            kpi3Val = "";
+            kpi4Label = "";
+            kpi4Val = "";
         }
         else if (type.Contains("Tax", StringComparison.OrdinalIgnoreCase))
         {
@@ -1589,17 +1734,54 @@ else
             kpi4Label = "Total Collected";
             kpi4Val = Peso(collectedTotal);
         }
+        else if (isBranchReport)
+        {
+            var activeBranchCount = rOrders
+                .Select(s => s.BranchId == 0 ? (businessBranches.FirstOrDefault()?.BranchId ?? 0L) : s.BranchId)
+                .Concat(rExpenses.Select(e => e.BranchId == 0 ? (businessBranches.FirstOrDefault()?.BranchId ?? 0L) : e.BranchId))
+                .Where(id => id > 0)
+                .Distinct()
+                .Count();
+
+            kpi1Label = "Branches with Activity";
+            kpi1Val = (activeBranchCount > 0 ? activeBranchCount : businessBranches.Count).ToString();
+            kpi2Label = "Total Net Sales";
+            kpi2Val = Peso(netSales);
+            kpi3Label = "Total Collected";
+            kpi3Val = Peso(collectedTotal);
+            kpi4Label = "Total Expenses";
+            kpi4Val = Peso(expTotal);
+            kpi5Label = "Est. Profit";
+            kpi5Val = PesoSigned(netIncome);
+            kpi6Label = "Total Orders";
+            kpi6Val = rOrders.Count.ToString();
+
+            kpi2Color = "#1B5E34";
+            kpi3Color = "#1B5E34";
+            kpi4Color = "#5C3A1E";
+            kpi5Color = netIncome < 0 ? "#991B1B" : "#1B5E34";
+            kpi6Color = "#0A2B1D";
+        }
         else
         {
-            kpi1Label = "Gross / Net Sales";
-            kpi1Val = $"{Peso(grossSales)} / {Peso(netSales)}";
-            kpi2Label = "Expenses / Prod. Cost";
-            kpi2Val = $"{Peso(expTotal)} / {Peso(prodCost)}";
-            kpi3Label = "Net Income / Tax";
-            kpi3Val = $"{PesoSigned(netIncome)} / {Peso(taxTotal)}";
-            kpi4Label = "Salable Stock Value";
-            kpi4Val = Peso(salableVal);
+            kpi1Label = "Gross Sales";
+            kpi1Val = Peso(grossSales);
+            kpi2Label = "Sales Tax Total";
+            kpi2Val = Peso(taxTotal);
+            kpi3Label = "Net Sales";
+            kpi3Val = Peso(netSales);
+            kpi4Label = "Total Collected (Paid)";
+            kpi4Val = Peso(collectedTotal);
+            kpi2Color = "#5C3A1E";
+            kpi3Color = "#1B5E34";
+            kpi4Color = "#1B5E34";
         }
+
+        var extraBranchKpisHtml = isBranchReport
+            ? $@"
+            <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi5Label)}</div><div class=""kpi-val"" style=""color:{kpi5Color};"">{System.Net.WebUtility.HtmlEncode(kpi5Val)}</div></div>
+            <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi6Label)}</div><div class=""kpi-val"" style=""color:{kpi6Color};"">{System.Net.WebUtility.HtmlEncode(kpi6Val)}</div></div>"
+            : "";
 
         sb.Append($@"<!DOCTYPE html>
 <html>
@@ -1613,10 +1795,10 @@ else
   .meta-row {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; }}
   .sub {{ font-size: 10px; color: #475569; }}
   .badge {{ background: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 10px; }}
-  .kpi-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }}
-  .kpi {{ border: 1px solid #E2ECE6; border-radius: 10px; padding: 8px 10px; background: #FAFDFB; }}
-  .kpi-lbl {{ font-size: 8.5px; font-weight: 700; text-transform: uppercase; color: #64748B; }}
-  .kpi-val {{ font-size: 13px; font-weight: 800; color: #1B5E34; margin-top: 2px; }}
+  .kpi-grid {{ display: grid; grid-template-columns: {kpiGridCols}; gap: {(isBranchReport ? "5px" : "8px")}; margin-bottom: 14px; }}
+  .kpi {{ border: 1px solid #E2ECE6; border-radius: 8px; padding: {(isBranchReport ? "6px 6px" : "8px 10px")}; background: #FAFDFB; min-width: 0; }}
+  .kpi-lbl {{ font-size: {(isBranchReport ? "7px" : "8.5px")}; font-weight: 700; text-transform: uppercase; color: #64748B; line-height: 1.2; }}
+  .kpi-val {{ font-size: {(isBranchReport ? "9.5px" : "11.5px")}; font-weight: 800; color: #1B5E34; margin-top: 2px; line-height: 1.25; word-break: break-word; }}
   table {{ width: 100%; border-collapse: collapse; margin-top: 8px; }}
   th {{ background: #1B5E34; color: #FFFFFF; text-align: left; padding: 7px 8px; font-size: 9.5px; text-transform: uppercase; }}
   td {{ border-bottom: 1px solid #E2ECE6; padding: 6px 8px; font-size: 10px; }}
@@ -1634,11 +1816,13 @@ else
     </div>
   </div>
 
-  <div class=""kpi-grid"">
+<div class=""kpi-grid"">
     <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi1Label)}</div><div class=""kpi-val"">{System.Net.WebUtility.HtmlEncode(kpi1Val)}</div></div>
     <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi2Label)}</div><div class=""kpi-val"" style=""color:{kpi2Color};"">{System.Net.WebUtility.HtmlEncode(kpi2Val)}</div></div>
+    {(isExpenseOrProdCostReport ? "" : $@"
     <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi3Label)}</div><div class=""kpi-val"" style=""color:{kpi3Color};"">{System.Net.WebUtility.HtmlEncode(kpi3Val)}</div></div>
-    <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi4Label)}</div><div class=""kpi-val"" style=""color:{kpi4Color};"">{System.Net.WebUtility.HtmlEncode(kpi4Val)}</div></div>
+    <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi4Label)}</div><div class=""kpi-val"" style=""color:{kpi4Color};"">{System.Net.WebUtility.HtmlEncode(kpi4Val)}</div></div>")}
+    {extraBranchKpisHtml}
   </div>");
 
         if (type.Contains("Inventory", StringComparison.OrdinalIgnoreCase))
@@ -1674,6 +1858,36 @@ else
             }
             if (rOrders.Count == 0)
                 sb.Append("<tr><td colspan=\"7\">No collection records for this date range and branch.</td></tr>");
+            sb.Append("</tbody></table>");
+        }
+        else if (type.Contains("Branch", StringComparison.OrdinalIgnoreCase))
+        {
+            var fallbackBranchId = businessBranches.FirstOrDefault()?.BranchId ?? 0L;
+            var branchRows = businessBranches
+                .Where(b => branchLabel == "All Branches" || string.Equals(b.BranchName, branchLabel, StringComparison.OrdinalIgnoreCase))
+                .Select(b =>
+                {
+                    var bOrders = rOrders.Where(s => (s.BranchId == 0 ? fallbackBranchId : s.BranchId) == b.BranchId).ToList();
+                    var bExpenses = rExpenses.Where(e => (e.BranchId == 0 ? fallbackBranchId : e.BranchId) == b.BranchId).ToList();
+
+                    var bGross = bOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+                    var bNet = bOrders.Sum(OrderTotal);
+                    var bPaid = bOrders.Sum(s => s.AmountPaid);
+                    var bExp = bExpenses.Sum(e => e.Amount);
+                    var bProfit = bNet - bExp;
+
+                    return (b.BranchName, OrdersCount: bOrders.Count, bGross, bNet, bPaid, bExp, bProfit);
+                })
+                .OrderByDescending(x => x.bNet)
+                .ToList();
+
+            sb.Append("<table><thead><tr><th>Branch</th><th class=\"num\">Orders</th><th class=\"num\">Gross Sales</th><th class=\"num\">Net Sales</th><th class=\"num\">Collected</th><th class=\"num\">Expenses</th><th class=\"num\">Est. Profit</th></tr></thead><tbody>");
+            foreach (var row in branchRows)
+            {
+                sb.Append($"<tr><td>{System.Net.WebUtility.HtmlEncode(row.BranchName)}</td><td class=\"num\">{row.OrdersCount}</td><td class=\"num\">{Peso(row.bGross)}</td><td class=\"num\">{Peso(row.bNet)}</td><td class=\"num\">{Peso(row.bPaid)}</td><td class=\"num\">{Peso(row.bExp)}</td><td class=\"num\">{PesoSigned(row.bProfit)}</td></tr>");
+            }
+            if (branchRows.Count == 0)
+                sb.Append("<tr><td colspan=\"7\">No branch records for this date range.</td></tr>");
             sb.Append("</tbody></table>");
         }
         else

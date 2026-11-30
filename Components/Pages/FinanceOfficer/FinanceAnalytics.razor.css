@@ -1,172 +1,432 @@
 /* =========================================
    FINANCE ANALYTICS - PREMIUM STYLES
    ========================================= */
-
 .page-title {
     font-weight: 800;
-    font-size: 1.85rem;
+    font-size: 2rem;
     letter-spacing: -0.5px;
     color: #0A2B1D;
-    margin-bottom: 0.25rem;
+    margin-bottom: .25rem;
 }
 
 .page-sub {
-    font-size: 0.95rem;
-    color: var(--text-muted);
+    font-size: .95rem;
 }
 
-/* Form Inputs & Dropdowns */
-.form-control, .form-select, .filter-select {
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    padding: 0.6rem 1rem;
-    font-size: 0.9rem;
-    color: var(--text-main);
-    box-shadow: none;
-    transition: all 0.2s ease;
-    background-color: #ffffff;
+/* ---------- HEADER (stays above all cards/charts so clicks always reach it) ---------- */
+.fa-header {
+    position: relative;
+    z-index: 1;
 }
 
-    .form-control:focus, .form-select:focus {
-        border-color: var(--primary-green);
-        box-shadow: 0 0 0 3px rgba(56, 142, 60, 0.15);
-    }
+.fa-toolbar {
+    position: relative;
+    z-index: 2;
+}
 
-.filter-select {
+/* ---------- FILTER DROPDOWNS (branch / period) ---------- */
+.fa-filter {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.fa-filter-select {
+    position: relative;
+    z-index: 1;
     appearance: none;
     -webkit-appearance: none;
-    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23388E3C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
-    background-repeat: no-repeat;
-    background-position: right center;
-    background-size: 1rem;
-    outline: none;
+    -moz-appearance: none;
+    min-width: 170px;
+    background: #FFFFFF;
+    border: 1px solid #D5E6DC;
+    border-radius: 12px;
+    padding: 0.52rem 2.3rem 0.52rem 2.4rem;
+    font-weight: 600;
+    font-size: 0.88rem;
+    color: #0A2B1D;
+    line-height: 1.4;
+    cursor: pointer;
+    pointer-events: auto;
+    box-shadow: 0 2px 6px rgba(10, 43, 29, 0.04);
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* Cards */
-.stat-card, .card-box {
+    .fa-filter-select:hover {
+        background: #F4F8F5;
+        border-color: #1B5E34;
+    }
+
+    .fa-filter-select:focus {
+        outline: none;
+        border-color: #1B5E34;
+        box-shadow: 0 0 0 3px rgba(27, 94, 52, 0.15);
+    }
+
+    .fa-filter-select option {
+        color: #0A2B1D;
+        background: #FFFFFF;
+    }
+
+/* Icons sit ON TOP of the select visually, but let every click pass through to it */
+.fa-filter-icon,
+.fa-filter-caret {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    pointer-events: none;
+    color: #1B5E34;
+}
+
+.fa-filter-icon {
+    left: 0.85rem;
+    font-size: 0.95rem;
+}
+
+.fa-filter-caret {
+    right: 0.8rem;
+    font-size: 0.72rem;
+    color: #64748B;
+}
+
+/* ---------- HEADER ACTION BUTTON ---------- */
+.btn-outline-lg {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #FFFFFF;
+    border: 1px solid #D5E6DC;
+    border-radius: 12px;
+    padding: 0.52rem 1rem;
+    font-weight: 600;
+    font-size: 0.88rem;
+    color: #0A2B1D;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(10, 43, 29, 0.04);
+    transition: all 0.2s ease;
+}
+
+    .btn-outline-lg:hover {
+        background: #E8F3EC;
+        border-color: #1B5E34;
+        color: #1B5E34;
+    }
+
+/* ---------- REPORT GENERATOR PANEL ---------- */
+.card-box {
+    background: #FFFFFF;
+    border: 1px solid #E2ECE6;
+    border-radius: 16px;
+    padding: 1.25rem 1.4rem;
+    box-shadow: 0 2px 8px rgba(10, 43, 29, 0.04);
+}
+
+.gen-panel {
+    position: relative;
+    z-index: 1;
+    background: #FFFFFF;
+    border: 1px solid #DCE7E0;
+}
+
+    .gen-panel .form-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        color: #475569;
+        margin-bottom: 0.35rem;
+    }
+
+.btn-generate {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: linear-gradient(135deg, #0A2B1D 0%, #1B5E34 100%);
+    color: #FFFFFF;
+    border: 0;
+    border-radius: 10px;
+    padding: 0.52rem 0.9rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+    .btn-generate:hover:not(:disabled) {
+        background: linear-gradient(135deg, #0D3826 0%, #227340 100%);
+        color: #FFFFFF;
+    }
+
+    .btn-generate:disabled {
+        opacity: 0.65;
+        cursor: not-allowed;
+    }
+
+.err {
+    color: #DC2626;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+/* ---------- STAT CARDS & MINI KPIs ---------- */
+.stat-card {
+    position: relative;
+    z-index: auto;
+    background-color: #FFFFFF;
+    border: 1px solid #E2ECE6;
+    border-radius: 16px;
+    padding: 20px 22px;
+    box-shadow: 0 2px 8px rgba(10, 43, 29, 0.04);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-    .stat-card:hover, .card-box:hover {
+    .stat-card:hover {
         transform: translateY(-2px);
-        box-shadow: 0 10px 25px rgba(0,0,0,0.06) !important;
+        box-shadow: 0 10px 22px rgba(10, 43, 29, 0.07);
     }
 
-/* Tabs */
+    .stat-card .card-title {
+        font-size: .72rem;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        color: #64748B;
+        margin-bottom: 0;
+        line-height: 1.3;
+        text-transform: uppercase;
+    }
+
+    .stat-card .card-value {
+        font-size: 1.75rem;
+        font-weight: 800;
+        color: #0A2B1D;
+        letter-spacing: -0.5px;
+    }
+
+.stat-icon {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: #E8F3EC;
+    color: #1B5E34;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.05rem;
+}
+
+.stat-icon-leaf {
+    background: #EEF6E8;
+    color: #4E8D2A;
+}
+
+.stat-icon-moss {
+    background: #F1F5EC;
+    color: #4A6332;
+}
+
+.stat-icon-earth {
+    background: #F5EFEA;
+    color: #7A5230;
+}
+
+.mini-kpi-card {
+    background: #FFFFFF;
+    border: 1px solid #E2ECE6;
+    border-radius: 12px;
+    padding: 0.65rem 0.95rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 1px 4px rgba(10, 43, 29, 0.03);
+}
+
+/* ---------- TABS ---------- */
 .tabs {
     display: inline-flex;
-    gap: 4px;
-    padding: 4px;
-    background: #EEF2EF;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    background: #FFFFFF;
+    border: 1px solid #E2ECE6;
     border-radius: 14px;
-    max-width: 100%;
-    overflow-x: auto;
+    padding: 5px;
+    box-shadow: 0 2px 6px rgba(10, 43, 29, 0.04);
 }
 
 .tab-btn {
-    background: none;
     border: 0;
+    background: transparent;
+    color: #475569;
+    font-weight: 600;
+    font-size: 0.86rem;
+    padding: 0.48rem 1rem;
     border-radius: 10px;
-    padding: .5rem 1rem;
-    font-size: .9rem;
-    font-weight: 500;
-    color: var(--text-muted);
     cursor: pointer;
-    white-space: nowrap;
+    transition: all 0.2s ease;
 }
 
     .tab-btn:hover {
-        color: var(--text-main);
+        color: #0A2B1D;
+        background: #F4F8F5;
     }
 
     .tab-btn.active {
-        background: #fff;
-        color: var(--text-main);
-        font-weight: 600;
-        box-shadow: 0 1px 3px rgba(0,0,0,.1);
+        background: linear-gradient(135deg, #0A2B1D 0%, #1B5E34 100%);
+        color: #FFFFFF;
+        box-shadow: 0 2px 6px rgba(10, 43, 29, 0.15);
     }
 
-/* Tables */
+/* ---------- CHART & TABLE PANELS ---------- */
+.panel {
+    background: #FFFFFF;
+    border: 1px solid #E2ECE6;
+    border-radius: 16px;
+    box-shadow: 0 2px 8px rgba(10, 43, 29, 0.04);
+    overflow: hidden;
+}
+
+.panel-head {
+    padding: 1.2rem 1.5rem .9rem;
+}
+
+.panel-title {
+    font-weight: 700;
+    font-size: 1.05rem;
+    color: #0A2B1D;
+}
+
+.panel-sub {
+    font-size: .8rem;
+    color: #64748B;
+    margin-bottom: .75rem;
+}
+
+.lg {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+
+.legend-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 6px;
+    flex-shrink: 0;
+}
+
+.table-wrap {
+    overflow-x: auto;
+}
+
 .data-table {
+    font-size: .88rem;
     margin-bottom: 0;
     width: 100%;
 }
 
     .data-table thead th {
-        font-size: 0.75rem;
+        font-size: .7rem;
+        letter-spacing: .08em;
         text-transform: uppercase;
-        color: var(--text-muted);
+        color: #64748B;
         font-weight: 700;
-        letter-spacing: 0.5px;
-        padding: 1rem;
-        background-color: #F8FAFC;
-        border-bottom: 1px solid var(--border-color);
+        padding: .95rem 1rem;
+        background-color: #F7FAF8;
+        border-bottom: 1px solid #E2ECE6;
+        white-space: nowrap;
     }
 
-    .data-table tbody td {
-        padding: 1rem;
-        font-size: 0.9rem;
-        color: var(--text-main);
-        border-bottom: 1px solid var(--border-color);
+        .data-table thead th:first-child,
+        .data-table tbody td:first-child {
+            padding-left: 1.5rem;
+        }
+
+    .data-table td {
+        padding: .88rem 1rem;
+        border-color: #E2ECE6;
+        color: #0A2B1D;
         vertical-align: middle;
     }
 
-    .data-table tbody tr:hover {
-        background-color: #F8FAFC;
-    }
-
     .data-table tbody tr:last-child td {
-        border-bottom: none;
+        border-bottom: 0;
     }
 
-/* Legends & SVG */
-svg text {
-    font-family: 'Inter', sans-serif;
-}
+    .data-table tbody tr {
+        transition: background-color 0.15s ease-in-out;
+    }
 
-.legend-dot {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    margin-right: 6px;
-    vertical-align: middle;
-}
-
-/* Misc helpers */
-.pos {
-    color: #1B5E34;
-}
-
-.neg {
-    color: #DC2626;
-}
+        .data-table tbody tr:hover {
+            background-color: #F4F8F5;
+        }
 
 .col-name {
     min-width: 200px;
 }
 
-/* Pills */
+/* Positive & Negative Values */
+.pos {
+    color: #1B5E34 !important;
+}
+
+.neg {
+    color: #DC2626 !important;
+}
+
+/* ---------- STATUS PILLS & TOAST ---------- */
 .pill {
-    padding: 0.25rem 0.75rem;
-    border-radius: 6px;
-    font-size: 0.75rem;
-    font-weight: 700;
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 12px;
+    border-radius: 999px;
+    font-size: .72rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+    white-space: nowrap;
 }
 
-.pill-yellow {
-    background-color: #fef9c3;
-    color: #854d0e;
+.pill-forest {
+    background: #E8F3EC;
+    color: #1B5E34;
+    border-color: #C6DFCE;
 }
 
-.pill-red {
-    background-color: #fee2e2;
-    color: #991b1b;
+.pill-earth {
+    background: #F5EFEA;
+    color: #7A5230;
+    border-color: #E2D3C5;
 }
 
-/* Toast */
 .toast-note {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 2000;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #0A2B1D;
+    color: #FFFFFF;
+    border: 1px solid #1B5E34;
+    border-radius: 12px;
+    padding: 0.75rem 1.1rem;
+    font-size: 0.86rem;
+    font-weight: 600;
+    box-shadow: 0 10px 25px rgba(10, 43, 29, 0.22);
     animation: slideInRight 0.3s ease-out forwards;
 }
 

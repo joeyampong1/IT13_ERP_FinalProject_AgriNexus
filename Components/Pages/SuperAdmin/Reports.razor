@@ -1,4 +1,15 @@
 ﻿@page "/reports"
+@using System.Collections
+@using System.Globalization
+@using System.IO
+@using System.Reflection
+@using System.Text
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext DbContext
+@inject IJSRuntime JS
+@inject NavigationManager Nav
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
@@ -6,409 +17,1274 @@
         <p class="text-muted mb-0 page-sub">Platform-wide overview of SaaS revenue, tenant growth, and system health.</p>
     </div>
 
-    <!-- Quick Filter -->
-    <div class="d-flex align-items-center gap-2 bg-white border shadow-sm rounded-3 px-3 py-1" style="border-color: #E2ECE6 !important;">
-        <i class="bi bi-calendar3 text-success"></i>
-        <select class="filter-select border-0 shadow-none bg-transparent fw-bold p-0 pe-4" style="min-width: 140px; font-size: 0.9rem; cursor: pointer;">
-            <option>This Month</option>
-            <option>Last 30 Days</option>
-            <option>This Quarter</option>
-            <option>Year to Date</option>
-        </select>
-    </div>
-</div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <!-- Period Filter Only -->
+        <div class="dashboard-filter-wrap">
+            <i class="bi bi-funnel dashboard-filter-icon"></i>
+            <select class="dashboard-filter-select" value="@selectedPeriod" @onchange="OnPeriodChanged" aria-label="Filter period">
+                <option value="all">All Time</option>
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="year">This Year</option>
+            </select>
+            <i class="bi bi-chevron-down dashboard-filter-caret"></i>
+        </div>
 
-<!-- REPORT GENERATOR PANEL (DIRECT PDF) -->
-<div class="card-box mb-4" style="background: linear-gradient(to right, #FFFFFF, #F7FAF8); border-left: 4px solid #1B5E34;">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <div class="panel-title mb-0"><i class="bi bi-file-earmark-pdf-fill text-success me-2"></i>Generate Custom PDF Report</div>
-        <span class="badge rounded-pill px-2 py-1" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE; font-size: 0.72rem;">
-            <i class="bi bi-filetype-pdf me-1"></i>PDF Export
-        </span>
-    </div>
-<div class="row g-3 align-items-end">
-        <div class="col-md-3">
-            <label class="form-label fw-semibold text-muted mb-1" style="font-size: 0.8rem;">Start Date</label>
-            <input type="date" class="form-control report-control" @bind="startDate" />
-        </div>
-        <div class="col-md-3">
-            <label class="form-label fw-semibold text-muted mb-1" style="font-size: 0.8rem;">End Date</label>
-            <input type="date" class="form-control report-control" @bind="endDate" />
-        </div>
-        <div class="col-md-3">
-            <label class="form-label fw-semibold text-muted mb-1" style="font-size: 0.8rem;">Include Metrics</label>
-            <div class="dropdown">
-                <button class="form-select report-control text-start d-flex justify-content-between align-items-center" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                    <span class="text-truncate">Select metrics...</span>
-                </button>
-                <ul class="dropdown-menu w-100 shadow-sm border-0" style="padding: 0.5rem;">
-                    <li><label class="dropdown-item d-flex gap-2 rounded" style="cursor:pointer;"><input type="checkbox" @bind="includeRevenue" /> SaaS Revenue</label></li>
-                    <li><label class="dropdown-item d-flex gap-2 rounded" style="cursor:pointer;"><input type="checkbox" @bind="includeTenants" /> Tenant Growth</label></li>
-                    <li><label class="dropdown-item d-flex gap-2 rounded" style="cursor:pointer;"><input type="checkbox" @bind="includeModules" /> Module Usage</label></li>
-                    <li><label class="dropdown-item d-flex gap-2 rounded" style="cursor:pointer;"><input type="checkbox" @bind="includeSystem" /> System Health</label></li>
-                </ul>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <label class="form-label d-none d-md-block mb-1" style="font-size: 0.8rem; visibility: hidden;">Action</label>
-            <button type="button" class="btn-agrinexus report-control w-100 fw-bold" @onclick="GenerateReport" disabled="@isGenerating">
-                @if (isGenerating)
-                {
-                    <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-                    <span>Generating PDF...</span>
-                }
-                else
-                {
-                    <i class="bi bi-file-earmark-arrow-down-fill me-1"></i>
-                    <span>Generate PDF</span>
-                }
-            </button>
-        </div>
-    </div>
-</div>
-
-<!-- MAIN KPI CARDS -->
-<div class="row g-3 mb-3">
-    @foreach (var s in MainStats)
-    {
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="stat-card h-100">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <span class="card-title">@s.Title</span>
-                    <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
-                </div>
-                <div class="mt-3">
-                    <div class="card-value">@s.Value</div>
-                    <div class="text-muted small mt-1">
-                        <span class="@(s.Trend.StartsWith("+") ? "text-forest" : "text-earth") fw-bold">
-                            <i class="bi @(s.Trend.StartsWith("+") ? "bi-arrow-up-right" : "bi-arrow-down-right")"></i> @s.Trend
-                        </span> vs last month
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
-</div>
-
-<!-- MINI KPI BAR (SaaS Metrics) -->
-<div class="row g-2 mb-4">
-    <div class="col-6 col-md-3">
-        <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-            <span class="text-muted small fw-bold"><i class="bi bi-person-badge text-success me-1"></i>ARPU</span>
-            <span class="fw-bold" style="color: #0A2B1D;">₱7,725</span>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-            <span class="text-muted small fw-bold"><i class="bi bi-arrow-down-circle text-earth me-1"></i>Churn Rate</span>
-            <span class="fw-bold text-earth">1.2%</span>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-            <span class="text-muted small fw-bold"><i class="bi bi-person-plus-fill text-success me-1"></i>New Signups</span>
-            <span class="fw-bold text-forest">5</span>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-            <span class="text-muted small fw-bold"><i class="bi bi-activity text-success me-1"></i>System Uptime</span>
-            <span class="fw-bold text-forest">99.9%</span>
-        </div>
-    </div>
-</div>
-
-<!-- CHARTS ROW 1 -->
-<div class="row g-4 mb-4">
-    <!-- Platform Revenue Growth (Area Chart) -->
-    <div class="col-12 col-lg-7">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <div>
-                    <div class="panel-title">Platform Revenue Growth</div>
-                    <div class="panel-sub">Monthly recurring revenue (MRR) trend</div>
-                </div>
-                <span class="badge rounded-pill px-3 py-2 fw-bold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
-                    <i class="bi bi-graph-up-arrow me-1"></i>+18.5%
-                </span>
-            </div>
-            <svg viewBox="0 0 800 300" class="w-100" style="max-height: 280px;">
-                <defs>
-                    <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#1B5E34" stop-opacity="0.32" />
-                        <stop offset="100%" stop-color="#4E8D2A" stop-opacity="0" />
-                    </linearGradient>
-                </defs>
-                @for (int i = 0; i <= 4; i++)
-                {
-                    var y = 20 + i * 60;
-                    <g>
-                        <line x1="50" x2="780" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="4 4" />
-                        <text x="40" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@(200 - (i * 50))k</text>
-                    </g>
-                }
-                <path d="M 50,240 L 160,210 L 280,170 L 400,180 L 520,120 L 640,80 L 780,30 L 780,280 L 50,280 Z" fill="url(#areaGradient)" />
-                <polyline points="50,240 160,210 280,170 400,180 520,120 640,80 780,30" fill="none" stroke="#1B5E34" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
-
-                <!-- Data Point Markers -->
-                <circle cx="50" cy="240" r="4.5" fill="#0A2B1D" stroke="#FFFFFF" stroke-width="2" />
-                <circle cx="160" cy="210" r="4.5" fill="#0A2B1D" stroke="#FFFFFF" stroke-width="2" />
-                <circle cx="280" cy="170" r="4.5" fill="#0A2B1D" stroke="#FFFFFF" stroke-width="2" />
-                <circle cx="400" cy="180" r="4.5" fill="#0A2B1D" stroke="#FFFFFF" stroke-width="2" />
-                <circle cx="520" cy="120" r="4.5" fill="#0A2B1D" stroke="#FFFFFF" stroke-width="2" />
-                <circle cx="640" cy="80" r="4.5" fill="#0A2B1D" stroke="#FFFFFF" stroke-width="2" />
-                <circle cx="780" cy="30" r="5" fill="#4E8D2A" stroke="#FFFFFF" stroke-width="2" />
-
-                <g>
-                    <text x="50" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">Jan</text>
-                    <text x="160" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">Feb</text>
-                    <text x="280" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">Mar</text>
-                    <text x="400" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">Apr</text>
-                    <text x="520" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">May</text>
-                    <text x="640" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">Jun</text>
-                    <text x="780" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">Jul</text>
-                </g>
-            </svg>
-        </div>
-    </div>
-
-    <!-- Revenue by Plan (Donut Chart) -->
-    <div class="col-12 col-lg-5">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-1">
-                <div>
-                    <div class="panel-title">Revenue by Subscription Plan</div>
-                    <div class="panel-sub">Distribution of MRR</div>
-                </div>
-                <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
-            </div>
-            <div class="d-flex justify-content-center my-3 position-relative">
-                <svg viewBox="0 0 200 200" width="175" height="175">
-                    @{
-                        double offsetPlan = 0;
-                    }
-                    @foreach (var p in PlanRevenueSlices)
-                    {
-                        var len = p.Amount / TotalPlanRevenue * Circ;
-                        var dash = Math.Max(len - 4, 0.5);
-                        <circle cx="100" cy="100" r="@Radius" fill="none" stroke="@p.Color" stroke-width="25"
-                                stroke-dasharray="@($"{dash} {Circ - dash}")"
-                                stroke-dashoffset="@(-offsetPlan)"
-                                transform="rotate(-90 100 100)" />
-                        offsetPlan += len;
-                    }
-                </svg>
-                <div class="position-absolute top-50 start-50 translate-middle text-center">
-                    <h4 class="fw-bolder mb-0" style="color: #0A2B1D;">₱185k</h4>
-                    <span class="text-muted fw-semibold" style="font-size: 0.72rem;">TOTAL MRR</span>
-                </div>
-            </div>
-            <div class="d-flex justify-content-center gap-3 small fw-semibold text-muted flex-wrap mt-3">
-                @foreach (var p in PlanRevenueSlices)
-                {
-                    <span><span class="legend-dot" style="background:@p.Color"></span>@p.Label</span>
-                }
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- CHARTS ROW 2 -->
-<div class="row g-4 mb-4">
-    <!-- System Health & Sync Status (Progress Bars - AgriNexus Palette) -->
-    <div class="col-12 col-lg-5">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-2">
-                <div>
-                    <div class="panel-title mb-1">System Health &amp; Sync Status</div>
-                    <div class="panel-sub mb-0">Tenant data synchronization overview</div>
-                </div>
-                <div class="stat-icon"><i class="bi bi-hdd-network-fill"></i></div>
-            </div>
-
-            <div class="d-flex flex-column gap-4 mt-4">
-                <div>
-                    <div class="d-flex justify-content-between small fw-bold mb-1">
-                        <span class="text-forest"><i class="bi bi-check-circle-fill me-1"></i>Synced Tenants</span>
-                        <span style="color: #0A2B1D;">22 of 24 (91.6%)</span>
-                    </div>
-                    <div class="progress" style="height: 10px;">
-                        <div class="progress-bar" style="width: 91.6%; background-color: #1B5E34;"></div>
-                    </div>
-                </div>
-                <div>
-                    <div class="d-flex justify-content-between small fw-bold mb-1">
-                        <span class="text-leaf"><i class="bi bi-arrow-repeat me-1"></i>Pending Sync</span>
-                        <span style="color: #0A2B1D;">1 of 24 (4.2%)</span>
-                    </div>
-                    <div class="progress" style="height: 10px;">
-                        <div class="progress-bar" style="width: 4.2%; background-color: #4E8D2A;"></div>
-                    </div>
-                </div>
-                <div>
-                    <div class="d-flex justify-content-between small fw-bold mb-1">
-                        <span class="text-earth"><i class="bi bi-wifi-off me-1"></i>Offline Tenants</span>
-                        <span style="color: #0A2B1D;">1 of 24 (4.2%)</span>
-                    </div>
-                    <div class="progress" style="height: 10px;">
-                        <div class="progress-bar" style="width: 4.2%; background-color: #7A5230;"></div>
-                    </div>
-                </div>
-            </div>
-            <div class="mt-4 pt-3 border-top text-muted small" style="border-color: #E2ECE6 !important;">
-                <i class="bi bi-info-circle text-success me-1"></i> Last global sync check: 5 minutes ago.
-            </div>
-        </div>
-    </div>
-
-    <!-- Module Usage (Vertical Bar Chart - AgriNexus Palette) -->
-    <div class="col-12 col-lg-7">
-        <div class="stat-card h-100">
-            <div class="d-flex justify-content-between align-items-start mb-2">
-                <div>
-                    <div class="panel-title mb-1">Module Transactions</div>
-                    <div class="panel-sub mb-0">Total system-wide activity per module</div>
-                </div>
-                <div class="stat-icon"><i class="bi bi-bar-chart-steps"></i></div>
-            </div>
-            <svg viewBox="0 0 500 250" class="w-100 mt-2" style="max-height: 230px;">
-                @for (int i = 0; i < ModuleUsage.Count; i++)
-                {
-                    var m = ModuleUsage[i];
-                    var barHeight = (m.Count / 25000.0) * 160;
-                    var x = 40 + i * 110;
-                    var y = 200 - barHeight;
-
-                    <g>
-                        <rect x="@x" y="20" width="60" height="180" fill="#F4F8F5" rx="8" />
-                        <rect x="@x" y="@y" width="60" height="@barHeight" fill="@m.Color" rx="8" />
-                        <text x="@(x + 30)" y="222" text-anchor="middle" font-size="11" fill="#475569" font-weight="600">@m.Name</text>
-                        <text x="@(x + 30)" y="@(y - 8)" text-anchor="middle" font-size="11" fill="#0A2B1D" font-weight="bold">@m.Count.ToString("N0")</text>
-                    </g>
-                }
-            </svg>
-        </div>
-    </div>
-</div>
-
-<!-- TOP TENANTS TABLE -->
-<div class="panel">
-    <div class="panel-head d-flex justify-content-between align-items-center p-3 px-4">
-        <div>
-            <div class="panel-title">Top Performing Tenants</div>
-            <div class="panel-sub mb-0">Ranked by total transaction volume</div>
-        </div>
-        <button type="button" class="btn-outline">
-            <i class="bi bi-buildings me-1 text-success"></i>View All
+        <button type="button" class="btn-outline-lg" @onclick="ToggleGeneratorPanel">
+            <i class="bi bi-file-earmark-bar-graph text-success"></i> Generate report
         </button>
     </div>
-    <div class="table-wrap">
-        <table class="table table-hover data-table align-middle mb-0">
-            <thead>
-                <tr>
-                    <th class="px-4">Business Name</th>
-                    <th>Plan</th>
-                    <th>Active Branches</th>
-                    <th>Total Sales</th>
-                    <th class="px-4">Growth</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var t in TopTenants)
-                {
-                    <tr>
-                        <td class="px-4">
-                            <div class="d-flex align-items-center gap-3">
-                                <div class="tenant-avatar">
-                                    <i class="bi bi-building"></i>
-                                </div>
-                                <div>
-                                    <div class="fw-bold" style="color: #0A2B1D;">@t.Business</div>
-                                    <div class="sub fw-semibold" style="color: #1B5E34; font-size: 0.75rem;">@t.Code</div>
-                                </div>
-                            </div>
-                        </td>
-                        <td><span class="pill pill-forest">@t.Plan</span></td>
-                        <td class="fw-medium text-dark">
-                            <i class="bi bi-shop text-success me-1"></i>@t.Branches
-                        </td>
-                        <td class="fw-bold" style="color: #0A2B1D;">@t.Sales</td>
-                        <td class="text-forest fw-bold px-4"><i class="bi bi-graph-up-arrow me-1"></i> +@t.Growth%</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
 </div>
 
-<!-- Success Toast -->
-@if (showToast)
+<!-- REPORT GENERATOR (SHOWN ONLY WHEN "Generate report" IS CLICKED) -->
+@if (showGen)
 {
-    <div class="toast-note shadow-lg" style="position: fixed; bottom: 2rem; right: 2rem; z-index: 1050; background: #0A2B1D; color: white; border: 1px solid #1B5E34; padding: 0.9rem 1.4rem; border-radius: 12px; display: flex; align-items: center; gap: 10px;">
-        <i class="bi bi-file-earmark-check-fill fs-5 text-success"></i> <span class="fw-semibold">PDF report generated successfully!</span>
+    <div class="card-box gen-panel mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div class="panel-title mb-0"><i class="bi bi-file-earmark-pdf text-success me-2"></i>Generate platform report (PDF · A4)</div>
+            <span class="badge rounded-pill px-3 py-1 fw-semibold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE; font-size: 0.72rem;">
+                @SelectedMetricsSummary
+            </span>
+        </div>
+
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-md-3">
+                <label class="form-label">Start date</label>
+                <input type="date" class="form-control" @bind="startDate" />
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label">End date</label>
+                <input type="date" class="form-control" @bind="endDate" />
+            </div>
+            <div class="col-12 col-md-4 position-relative">
+                <label class="form-label">Include metrics</label>
+                <div>
+                    <button type="button"
+                            class="form-select text-start d-flex justify-content-between align-items-center"
+                            @onclick="() => showMetricsDropdown = !showMetricsDropdown">
+                        <span class="text-truncate">@SelectedMetricsSummary</span>
+                    </button>
+
+                    @if (showMetricsDropdown)
+                    {
+                        <div class="dropdown-menu show w-100 shadow-sm border-0 mt-1" style="padding: 0.5rem; position: absolute; z-index: 1050;">
+                            <button type="button" class="dropdown-item rounded fw-bold text-start text-dark" @onclick='() => SelectMetric("all")'>
+                                All Reports
+                            </button>
+                            <hr class="dropdown-divider my-1" />
+                            <button type="button" class="dropdown-item rounded text-start text-dark" @onclick='() => SelectMetric("revenue")'>
+                                Revenue
+                            </button>
+                            <button type="button" class="dropdown-item rounded text-start text-dark" @onclick='() => SelectMetric("tenants")'>
+                                Tenants
+                            </button>
+                            <button type="button" class="dropdown-item rounded text-start text-dark" @onclick='() => SelectMetric("modules")'>
+                                Modules
+                            </button>
+                            <button type="button" class="dropdown-item rounded text-start text-dark" @onclick='() => SelectMetric("system")'>
+                                System
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="col-12 col-md-2">
+                <label class="form-label d-none d-md-block">&nbsp;</label>
+                <div class="d-flex gap-1">
+                    <button type="button" class="btn-generate flex-fill" @onclick="GeneratePdfReportAsync" disabled="@isGenerating" title="Print / Save as PDF">
+                        <i class="bi bi-printer-fill"></i> @(isGenerating ? "…" : "PDF")
+                    </button>
+                    <button type="button" class="btn-outline-lg px-2" @onclick="DownloadReportHtmlAsync" disabled="@isGenerating" title="Download Report">
+                        <i class="bi bi-download"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(genError))
+        {
+            <div class="err mt-2">@genError</div>
+        }
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="panel">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading platform reports &amp; analytics...
+        </div>
+    </div>
+}
+else
+{
+    <!-- MAIN KPI CARDS -->
+    <div class="row g-3 mb-3">
+        @foreach (var s in MainStats)
+        {
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="stat-card h-100">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <span class="card-title">@s.Title</span>
+                        <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
+                    </div>
+                    <div class="mt-3">
+                        <div class="card-value">@s.Value</div>
+                        <div class="text-muted small mt-1">
+                            <span class="@(s.Trend.StartsWith("-") ? "text-earth" : "text-forest") fw-bold">
+                                <i class="bi @(s.Trend.StartsWith("-") ? "bi-arrow-down-right" : "bi-arrow-up-right")"></i> @s.Trend
+                            </span> @s.Note
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- MINI KPI BAR (SaaS Metrics) -->
+    <div class="row g-2 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
+                <span class="text-muted small fw-bold"><i class="bi bi-person-badge text-success me-1"></i>ARPU</span>
+                <span class="fw-bold" style="color: #0A2B1D;">@Peso(arpu)</span>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
+                <span class="text-muted small fw-bold"><i class="bi bi-arrow-down-circle text-earth me-1"></i>Churn Rate</span>
+                <span class="fw-bold text-earth">@churnRate.ToString("0.0", Inv)%</span>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
+                <span class="text-muted small fw-bold"><i class="bi bi-person-plus-fill text-success me-1"></i>New Signups</span>
+                <span class="fw-bold text-forest">@newSignupsCount</span>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
+                <span class="text-muted small fw-bold"><i class="bi bi-activity text-success me-1"></i>System Uptime</span>
+                <span class="fw-bold text-forest">@systemUptime.ToString("0.0", Inv)%</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- CHARTS ROW 1 -->
+    <div class="row g-4 mb-4">
+        <!-- Platform Revenue Growth (Area Chart) -->
+        <div class="col-12 col-lg-7">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <div class="panel-title">Platform Revenue Growth</div>
+                        <div class="panel-sub">Monthly recurring revenue (MRR) trend · @PeriodLabel</div>
+                    </div>
+                    <span class="badge rounded-pill px-3 py-2 fw-bold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
+                        <i class="bi bi-graph-up-arrow me-1"></i>@mrrGrowthLabel
+                    </span>
+                </div>
+                <svg viewBox="0 0 800 300" class="w-100" style="max-height: 280px;">
+                    <defs>
+                        <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#1B5E34" stop-opacity="0.32" />
+                            <stop offset="100%" stop-color="#4E8D2A" stop-opacity="0" />
+                        </linearGradient>
+                    </defs>
+                    @for (int i = 0; i <= 4; i++)
+                    {
+                        var y = 20 + i * 60;
+                        var axisVal = RevenueAxisMax / 4.0 * (4 - i);
+                        <g>
+                            <line x1="50" x2="780" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="4 4" />
+                            <text x="42" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@ShortK(axisVal)</text>
+                        </g>
+                    }
+                    @if (RevenueTrendPoints.Count > 0)
+                    {
+                        <path d="@RevenueAreaPath" fill="url(#areaGradient)" />
+                        <polyline points="@RevenuePolyline" fill="none" stroke="#1B5E34" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+
+                        @for (int i = 0; i < RevenueTrendPoints.Count; i++)
+                        {
+                            var pt = RevenueTrendPoints[i];
+                            var isLast = i == RevenueTrendPoints.Count - 1;
+                            <g>
+                                <circle cx="@F(pt.X)" cy="@F(pt.Y)" r="@(isLast ? "5" : "4.5")" fill="@(isLast ? "#4E8D2A" : "#0A2B1D")" stroke="#FFFFFF" stroke-width="2" />
+                                <text x="@F(pt.X)" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748B">@pt.Label</text>
+                            </g>
+                        }
+                    }
+                </svg>
+            </div>
+        </div>
+
+        <!-- Revenue by Plan (Donut Chart) -->
+        <div class="col-12 col-lg-5">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div>
+                        <div class="panel-title">Revenue by Subscription Plan</div>
+                        <div class="panel-sub">Distribution of MRR · @PeriodLabel</div>
+                    </div>
+                    <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
+                </div>
+                <div class="d-flex justify-content-center my-3 position-relative">
+                    <svg viewBox="0 0 200 200" width="175" height="175">
+                        @if (TotalPlanRevenue > 0)
+                        {
+                            double offsetPlan = 0;
+                            var activeSlices = PlanRevenueSlices.Where(p => p.Amount > 0).ToList();
+                            @foreach (var p in activeSlices)
+                            {
+                                var len = p.Amount / TotalPlanRevenue * Circ;
+                                var dash = activeSlices.Count == 1 ? len : Math.Max(len - 4, 0.5);
+                                <circle cx="100" cy="100" r="@Radius" fill="none" stroke="@p.Color" stroke-width="25"
+                                        stroke-dasharray="@($"{F(dash)} {F(Circ - dash)}")"
+                                        stroke-dashoffset="@F(-offsetPlan)"
+                                        transform="rotate(-90 100 100)" />
+                                offsetPlan += len;
+                            }
+                        }
+                        else
+                        {
+                            <circle cx="100" cy="100" r="@Radius" fill="none" stroke="#E2ECE6" stroke-width="25" />
+                        }
+                    </svg>
+                    <div class="position-absolute top-50 start-50 translate-middle text-center">
+                        <h4 class="fw-bolder mb-0" style="color: #0A2B1D;">@ShortK((double)mrrAmount)</h4>
+                        <span class="text-muted fw-semibold" style="font-size: 0.72rem;">TOTAL MRR</span>
+                    </div>
+                </div>
+                <div class="d-flex justify-content-center gap-3 small fw-semibold text-muted flex-wrap mt-3">
+                    @foreach (var p in PlanRevenueSlices)
+                    {
+                        <span><span class="legend-dot" style="background:@p.Color"></span>@p.Label</span>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CHARTS ROW 2 -->
+    <div class="row g-4 mb-4">
+        <!-- System Health & Sync Status -->
+        <div class="col-12 col-lg-5">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <div class="panel-title mb-1">System Health &amp; Sync Status</div>
+                        <div class="panel-sub mb-0">Tenant data synchronization overview</div>
+                    </div>
+                    <div class="stat-icon"><i class="bi bi-hdd-network-fill"></i></div>
+                </div>
+
+                <div class="d-flex flex-column gap-4 mt-4">
+                    <div>
+                        <div class="d-flex justify-content-between small fw-bold mb-1">
+                            <span class="text-forest"><i class="bi bi-check-circle-fill me-1"></i>Synced Tenants</span>
+                            <span style="color: #0A2B1D;">@syncedTenantsCount of @totalTenantsTracked (@syncedPct.ToString("0.0", Inv)%)</span>
+                        </div>
+                        <div class="progress" style="height: 10px;">
+                            <div class="progress-bar" style="width: @($"{syncedPct.ToString("0.#", Inv)}%"); background-color: #1B5E34;"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="d-flex justify-content-between small fw-bold mb-1">
+                            <span class="text-leaf"><i class="bi bi-arrow-repeat me-1"></i>Pending Sync</span>
+                            <span style="color: #0A2B1D;">@pendingSyncCount of @totalTenantsTracked (@pendingPct.ToString("0.0", Inv)%)</span>
+                        </div>
+                        <div class="progress" style="height: 10px;">
+                            <div class="progress-bar" style="width: @($"{pendingPct.ToString("0.#", Inv)}%"); background-color: #4E8D2A;"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="d-flex justify-content-between small fw-bold mb-1">
+                            <span class="text-earth"><i class="bi bi-wifi-off me-1"></i>Offline Tenants</span>
+                            <span style="color: #0A2B1D;">@offlineSyncCount of @totalTenantsTracked (@offlinePct.ToString("0.0", Inv)%)</span>
+                        </div>
+                        <div class="progress" style="height: 10px;">
+                            <div class="progress-bar" style="width: @($"{offlinePct.ToString("0.#", Inv)}%"); background-color: #7A5230;"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-4 pt-3 border-top text-muted small" style="border-color: #E2ECE6 !important;">
+                    <i class="bi bi-info-circle text-success me-1"></i> Last global sync check: @DateTime.Now.ToString("MMM d, yyyy h:mm tt", Inv).
+                </div>
+            </div>
+        </div>
+
+        <!-- Module Usage (Vertical Bar Chart with Dark-to-Light Gradient) -->
+        <div class="col-12 col-lg-7">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <div class="panel-title mb-1">Module Transactions</div>
+                        <div class="panel-sub mb-0">Total system-wide activity per module · @PeriodLabel</div>
+                    </div>
+                    <div class="stat-icon"><i class="bi bi-bar-chart-steps"></i></div>
+                </div>
+                <svg viewBox="0 0 500 250" class="w-100 mt-2" style="max-height: 230px;">
+                    <defs>
+                        <linearGradient id="moduleBarGrad" x1="0" y1="1" x2="0" y2="0">
+                            <stop offset="0%" stop-color="#1B5E34" />
+                            <stop offset="100%" stop-color="#78BE3F" />
+                        </linearGradient>
+                    </defs>
+
+                    @for (int i = 0; i < ModuleUsage.Count; i++)
+                    {
+                        var m = ModuleUsage[i];
+                        var slot = 500.0 / Math.Max(ModuleUsage.Count, 1);
+                        var bw = Math.Min(56.0, slot * 0.58);
+                        var x = i * slot + (slot - bw) / 2.0;
+                        var barHeight = ModuleAxisMax > 0 ? Math.Min((m.Count / ModuleAxisMax) * 160.0, 160.0) : 0;
+                        var y = 200.0 - barHeight;
+
+                        <g>
+                            <rect x="@F(x)" y="20" width="@F(bw)" height="180" fill="#F4F8F5" rx="8" />
+                            @if (barHeight > 0)
+                            {
+                                <rect x="@F(x)" y="@F(y)" width="@F(bw)" height="@F(barHeight)" fill="url(#moduleBarGrad)" rx="8" />
+                            }
+                            <text x="@F(x + bw / 2.0)" y="222" text-anchor="middle" font-size="10.5" fill="#475569" font-weight="600">@m.Name</text>
+                            <text x="@F(x + bw / 2.0)" y="@F(Math.Max(14, y - 8))" text-anchor="middle" font-size="11" fill="#0A2B1D" font-weight="bold">@m.Count.ToString("N0", Inv)</text>
+                        </g>
+                    }
+                </svg>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOP TENANTS TABLE -->
+    <div class="panel">
+        <div class="panel-head d-flex justify-content-between align-items-center p-3 px-4">
+            <div>
+                <div class="panel-title">Top Performing Tenants</div>
+                <div class="panel-sub mb-0">Ranked by total transaction volume · @PeriodLabel</div>
+            </div>
+            <a href="/businesses" class="btn-outline text-decoration-none">
+                <i class="bi bi-buildings me-1 text-success"></i>View All
+            </a>
+        </div>
+        <div class="table-wrap">
+            <table class="table table-hover data-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th class="px-4">Business Name</th>
+                        <th>Plan</th>
+                        <th>Active Branches</th>
+                        <th>Total Sales</th>
+                        <th class="px-4">Growth</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in TopTenants)
+                    {
+                        <tr>
+                            <td class="px-4">
+                                <div class="d-flex align-items-center gap-3">
+                                    <div class="tenant-avatar">
+                                        <i class="bi bi-building"></i>
+                                    </div>
+                                    <div>
+                                        <div class="fw-bold" style="color: #0A2B1D;">@t.Business</div>
+                                        <div class="sub fw-semibold" style="color: #1B5E34; font-size: 0.75rem;">@t.Code</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><span class="pill pill-forest">@t.Plan</span></td>
+                            <td class="fw-medium text-dark">
+                                <i class="bi bi-shop text-success me-1"></i>@t.Branches
+                            </td>
+                            <td class="fw-bold" style="color: #0A2B1D;">@Peso(t.SalesAmount)</td>
+                            <td class="@(t.Growth < 0 ? "text-earth" : "text-forest") fw-bold px-4">
+                                <i class="bi @(t.Growth < 0 ? "bi-arrow-down-right" : "bi-graph-up-arrow") me-1"></i>@(t.Growth >= 0 ? "+" : "")@t.Growth.ToString("0.0", Inv)%
+                            </td>
+                        </tr>
+                    }
+                    @if (TopTenants.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-4">No tenant performance records available.</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<!-- Toast Notification -->
+@if (!string.IsNullOrEmpty(toast))
+{
+    <div class="toast-note">
+        <i class="bi bi-check-circle-fill"></i> @toast
     </div>
 }
 
 @code {
-    record Stat(string Title, string Value, string Trend, string Icon, string IconClass);
+    record Stat(string Title, string Value, string Trend, string Note, string Icon, string IconClass);
     record PlanSlice(string Label, double Amount, string Color);
     record Module(string Name, int Count, string Color);
-    record Tenant(string Business, string Code, string Plan, int Branches, string Sales, double Growth);
+    record Tenant(string Business, string Code, string Plan, int Branches, decimal SalesAmount, double Growth);
+    record MonthBucket(string Label, DateTime Start, DateTime End, decimal Revenue);
 
-    // Report Gen State
-    private DateTime startDate = DateTime.Today.AddDays(-30);
-    private DateTime endDate = DateTime.Today;
-    private bool showToast = false;
-    private bool isGenerating = false;
-
-    // Checkbox States
-    private bool includeRevenue = true;
-    private bool includeTenants = true;
-    private bool includeModules = true;
-    private bool includeSystem = true;
-
-    // Charts Data
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     const double Radius = 70;
     static readonly double Circ = 2 * Math.PI * Radius;
 
-    List<Stat> MainStats => new() {
-        new("MONTHLY RECURRING REVENUE", "₱185,400.00", "+12.5%", "bi-cash-stack", ""),
-        new("ACTIVE SUBSCRIPTIONS", "24", "+4", "bi-buildings-fill", ""),
-        new("TOTAL TRANSACTIONS", "48,250", "+8.2%", "bi-receipt-cutoff", ""),
-        new("SYNC HEALTH", "99.8%", "+0.1%", "bi-cloud-check-fill", "stat-icon-leaf")
+    static readonly string[] PlanPalette = { "#1B5E34", "#4E8D2A", "#7A5230", "#2E7D43", "#8BA896" };
+
+    // Filter & Generator Visibility State
+    string selectedPeriod = "all";
+    bool showGen;
+    bool isLoading = true;
+    DateTime startDate = DateTime.Today.AddDays(-30);
+    DateTime endDate = DateTime.Today;
+    string toast = "";
+    string genError = "";
+    bool isGenerating = false;
+    bool showMetricsDropdown;
+
+    // Selected Metrics State
+    bool includeRevenue = true;
+    bool includeTenants = true;
+    bool includeModules = true;
+    bool includeSystem = true;
+
+    bool AllMetricsSelected => includeRevenue && includeTenants && includeModules && includeSystem;
+
+    string SelectedMetricsSummary
+    {
+        get
+        {
+            if (AllMetricsSelected) return "All Reports";
+            var list = new List<string>();
+            if (includeRevenue) list.Add("Revenue");
+            if (includeTenants) list.Add("Tenants");
+            if (includeModules) list.Add("Modules");
+            if (includeSystem) list.Add("System");
+            return list.Count == 0 ? "None selected" : string.Join(", ", list);
+        }
+    }
+
+    void ToggleGeneratorPanel()
+    {
+        showGen = !showGen;
+        if (!showGen)
+            showMetricsDropdown = false;
+    }
+
+    void SelectMetric(string metric)
+    {
+        includeRevenue = metric == "all" || metric == "revenue";
+        includeTenants = metric == "all" || metric == "tenants";
+        includeModules = metric == "all" || metric == "modules";
+        includeSystem = metric == "all" || metric == "system";
+        showMetricsDropdown = false;
+        genError = "";
+    }
+
+    string PeriodLabel => selectedPeriod switch
+    {
+        "today" => "Today",
+        "week" => "This Week",
+        "month" => "This Month",
+        "year" => "This Year",
+        _ => "All Time"
     };
 
-    // AgriNexus Logo Palette: Deep Forest Green, Leaf Green, & Earth Soil Brown
-    List<PlanSlice> PlanRevenueSlices => new() {
-        new("Enterprise", 95000, "#1B5E34"),
-        new("Growth", 65400, "#4E8D2A"),
-        new("Starter", 25000, "#7A5230")
-    };
+    // Live Aggregated Metrics
+    List<Business> allBusinesses = new();
+    List<Branch> allBranches = new();
+    List<SalesOrder> allOrders = new();
+    List<HarvestRecord> allHarvests = new();
+    List<Expense> allExpenses = new();
+    List<InventoryItem> allInventory = new();
+    List<AttendanceLog> allAttendance = new();
+    List<CropCycle> allCropCycles = new();
+    List<object> allSubRecords = new();
+    Dictionary<long, string> planNamesById = new();
+    Dictionary<long, decimal> planPricesById = new();
+    Dictionary<string, decimal> planPricesByName = new(StringComparer.OrdinalIgnoreCase);
+
+    decimal mrrAmount;
+    int activeSubscriptionsCount;
+    int totalTransactionsCount;
+    double syncHealthPct;
+    decimal arpu;
+    double churnRate;
+    int newSignupsCount;
+    double systemUptime;
+    string mrrGrowthLabel = "0.0%";
+
+    int totalTenantsTracked;
+    int syncedTenantsCount;
+    int pendingSyncCount;
+    int offlineSyncCount;
+    double syncedPct, pendingPct, offlinePct;
+
+    List<PlanSlice> PlanRevenueSlices = new();
+    List<Module> ModuleUsage = new();
+    List<Tenant> TopTenants = new();
+    List<MonthBucket> revenueBuckets = new();
+
     double TotalPlanRevenue => PlanRevenueSlices.Sum(p => p.Amount);
 
-    List<Module> ModuleUsage => new() {
-        new("Sales", 24500, "#0A2B1D"),
-        new("Inventory", 15200, "#1B5E34"),
-        new("Harvest", 8100, "#4E8D2A"),
-        new("Labor", 4500, "#7A5230")
-    };
-
-    List<Tenant> TopTenants => new() {
-        new("Harvest Hills Agri Corp", "HAR-002", "Enterprise", 12, "₱450,000", 24.5),
-        new("Verdant Agri Ventures", "AGV-001", "Growth", 3, "₱320,000", 18.2),
-        new("Sunrise Rice Farmers Coop", "SRF-003", "Coop Custom", 25, "₱850,000", 12.0)
-    };
-
-    async Task GenerateReport()
+    double RevenueAxisMax
     {
-        isGenerating = true;
-        await Task.Delay(2000); // Simulate PDF report generation
-        isGenerating = false;
+        get
+        {
+            var max = revenueBuckets.Count > 0 ? (double)revenueBuckets.Max(b => b.Revenue) : 0;
+            if (max <= 0) return 200000;
+            var step = 50000.0;
+            return Math.Ceiling(max / (step * 4)) * (step * 4);
+        }
+    }
 
-        showToast = true;
-        StateHasChanged();
-        await Task.Delay(3000);
-        showToast = false;
-        StateHasChanged();
+    double ModuleAxisMax
+    {
+        get
+        {
+            var max = ModuleUsage.Count > 0 ? ModuleUsage.Max(m => m.Count) : 0;
+            if (max <= 0) return 10;
+            if (max <= 20) return Math.Ceiling(max / 5.0) * 5.0;
+            if (max <= 100) return Math.Ceiling(max / 20.0) * 20.0;
+            if (max <= 1000) return Math.Ceiling(max / 200.0) * 200.0;
+            return Math.Ceiling(max / 5000.0) * 5000.0;
+        }
+    }
+
+    List<(double X, double Y, string Label)> RevenueTrendPoints
+    {
+        get
+        {
+            var list = new List<(double, double, string)>();
+            if (revenueBuckets.Count == 0) return list;
+            var spanX = 730.0;
+            var step = revenueBuckets.Count > 1 ? spanX / (revenueBuckets.Count - 1) : 0;
+            for (int i = 0; i < revenueBuckets.Count; i++)
+            {
+                var x = 50.0 + i * step;
+                var h = RevenueAxisMax > 0 ? Math.Min((double)revenueBuckets[i].Revenue / RevenueAxisMax * 240.0, 240.0) : 0;
+                var y = 260.0 - h;
+                list.Add((x, y, revenueBuckets[i].Label));
+            }
+            return list;
+        }
+    }
+
+    string RevenuePolyline => string.Join(" ", RevenueTrendPoints.Select(p => $"{F(p.X)},{F(p.Y)}"));
+    string RevenueAreaPath => RevenueTrendPoints.Count == 0
+        ? ""
+        : $"M {F(RevenueTrendPoints[0].X)},260 L " + string.Join(" L ", RevenueTrendPoints.Select(p => $"{F(p.X)},{F(p.Y)}")) + $" L {F(RevenueTrendPoints[^1].X)},260 Z";
+
+    List<Stat> MainStats => new()
+    {
+        new("MONTHLY RECURRING REVENUE", Peso(mrrAmount), mrrGrowthLabel, $"vs {PeriodLabel.ToLowerInvariant()}", "bi-cash-stack", ""),
+        new("ACTIVE SUBSCRIPTIONS", activeSubscriptionsCount.ToString("N0", Inv), $"+{newSignupsCount}", "new signups", "bi-buildings-fill", ""),
+        new("TOTAL TRANSACTIONS", totalTransactionsCount.ToString("N0", Inv), "actual", $"in {PeriodLabel.ToLowerInvariant()}", "bi-receipt-cutoff", ""),
+        new("SYNC HEALTH", syncHealthPct.ToString("0.0", Inv) + "%", "live", $"{syncedTenantsCount}/{Math.Max(totalTenantsTracked, 1)} synced", "bi-cloud-check-fill", "stat-icon-leaf")
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadBaseDataAsync();
+            RecalculateAnalytics();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    async Task OnPeriodChanged(ChangeEventArgs e)
+    {
+        selectedPeriod = e.Value?.ToString() ?? "all";
+        RecalculateAnalytics();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    async Task LoadBaseDataAsync()
+    {
+        allBusinesses = await DbContext.Businesses.AsNoTracking().ToListAsync();
+        allBranches = await DbContext.Branches.AsNoTracking().ToListAsync();
+        allOrders = await DbContext.SalesOrders.AsNoTracking().ToListAsync();
+        allHarvests = await DbContext.HarvestRecords.AsNoTracking().ToListAsync();
+        allExpenses = await DbContext.Expenses.AsNoTracking().Where(e => !e.IsArchived).ToListAsync();
+        allInventory = await DbContext.InventoryItems.AsNoTracking().Where(i => !i.IsArchived).ToListAsync();
+        allAttendance = await DbContext.AttendanceLogs.AsNoTracking().ToListAsync();
+        allCropCycles = await DbContext.CropCycles.AsNoTracking().Where(c => !c.IsArchived).ToListAsync();
+
+        var planSetProp = DbContext.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("SubscriptionPlans", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("Plans", StringComparison.OrdinalIgnoreCase));
+
+        if (planSetProp?.GetValue(DbContext) is IQueryable planQuery)
+        {
+            var planList = await planQuery.Cast<object>().ToListAsync();
+            foreach (var pl in planList)
+            {
+                var pt = pl.GetType();
+                var pId = GetLongProp(pt, pl, "PlanId", "SubscriptionPlanId", "Id") ?? 0;
+                var pName = GetStringProp(pt, pl, "PlanName", "Name", "Title");
+                var pPrice = GetDecimalProp(pt, pl, "MonthlyPrice", "Price", "Amount", "MonthlyRate", "Cost");
+
+                if (!string.IsNullOrWhiteSpace(pName))
+                {
+                    if (pId > 0) planNamesById[pId] = pName;
+                    if (pPrice > 0)
+                    {
+                        if (pId > 0) planPricesById[pId] = pPrice;
+                        planPricesByName[pName] = pPrice;
+                    }
+                }
+            }
+        }
+
+        var subSetProp = DbContext.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("Subscriptions", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("TenantSubscriptions", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("BusinessSubscriptions", StringComparison.OrdinalIgnoreCase));
+
+        if (subSetProp?.GetValue(DbContext) is IQueryable subQuery)
+        {
+            allSubRecords = await subQuery.Cast<object>().ToListAsync();
+        }
+    }
+
+    bool IsInSelectedPeriod(DateTime dt)
+    {
+        if (selectedPeriod == "all") return true;
+        var d = dt.Date;
+        var today = DateTime.Today;
+        return selectedPeriod switch
+        {
+            "today" => d == today,
+            "week" => GetWeekStart(d) == GetWeekStart(today),
+            "month" => d.Year == today.Year && d.Month == today.Month,
+            "year" => d.Year == today.Year,
+            _ => true
+        };
+    }
+
+    static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Monday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
+
+    static decimal OrderAmt(SalesOrder s) =>
+        s.NetAmount > 0 ? s.NetAmount : (s.GrossAmount > 0 ? s.GrossAmount : s.AmountPaid);
+
+    void RecalculateAnalytics()
+    {
+        var today = DateTime.Today;
+        var (periodStart, periodEnd) = selectedPeriod switch
+        {
+            "today" => (today, today),
+            "week" => (GetWeekStart(today), GetWeekStart(today).AddDays(6)),
+            "month" => (new DateTime(today.Year, today.Month, 1), new DateTime(today.Year, today.Month, 1).AddMonths(1).AddDays(-1)),
+            "year" => (new DateTime(today.Year, 1, 1), new DateTime(today.Year, 12, 31)),
+            _ => (DateTime.MinValue, DateTime.MaxValue)
+        };
+
+        var nonArchivedBiz = allBusinesses.Where(b => !b.IsArchived).ToList();
+        newSignupsCount = nonArchivedBiz.Count(b => IsInSelectedPeriod(b.RegisteredAt));
+
+        totalTenantsTracked = nonArchivedBiz.Count;
+        syncedTenantsCount = 0;
+        pendingSyncCount = 0;
+        offlineSyncCount = 0;
+
+        foreach (var b in nonArchivedBiz)
+        {
+            var sync = (b.SyncStatus ?? "").Trim().ToLowerInvariant();
+            if (sync.Contains("offline") || sync.Contains("fail") || sync.Contains("disconnect"))
+                offlineSyncCount++;
+            else if (sync.Contains("pending"))
+                pendingSyncCount++;
+            else
+                syncedTenantsCount++;
+        }
+
+        if (totalTenantsTracked > 0)
+        {
+            syncedPct = syncedTenantsCount * 100.0 / totalTenantsTracked;
+            pendingPct = pendingSyncCount * 100.0 / totalTenantsTracked;
+            offlinePct = offlineSyncCount * 100.0 / totalTenantsTracked;
+            syncHealthPct = Math.Round(syncedPct, 1);
+            systemUptime = Math.Round((syncedTenantsCount + pendingSyncCount) * 100.0 / totalTenantsTracked, 1);
+        }
+        else
+        {
+            syncedPct = 100; pendingPct = 0; offlinePct = 0; syncHealthPct = 100; systemUptime = 100;
+        }
+
+        var planRevMap = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        mrrAmount = 0m;
+        activeSubscriptionsCount = 0;
+
+        if (allSubRecords.Count > 0)
+        {
+            // Filter subscriptions active during the selected period based on RenewalDate and Cycle
+            var subsInPeriod = selectedPeriod == "all"
+                ? allSubRecords
+                : allSubRecords.Where(sub =>
+                {
+                    var st = sub.GetType();
+                    var subStatus = (GetStringProp(st, sub, "Status", "SubscriptionStatus", "PaymentStatus") ?? "active")
+                        .Trim()
+                        .ToLowerInvariant();
+                    var isSubArchived = GetBoolProp(st, sub, "IsArchived", "IsCancelled");
+                    var isActiveSub = !isSubArchived && !subStatus.Contains("cancel") && !subStatus.Contains("expire") && !subStatus.Contains("suspend");
+                    if (!isActiveSub) return false;
+
+                    var renewalDt = GetDateProp(st, sub, "RenewalDate", "StartDate", "CreatedAt", "UpdatedAt");
+                    var cycle = (GetStringProp(st, sub, "Cycle", "BillingCycle", "Interval") ?? "monthly").ToLowerInvariant();
+
+                    if (!renewalDt.HasValue || renewalDt.Value == default)
+                        return true;
+
+                    var rDate = renewalDt.Value.Date;
+                    var estStart = cycle.Contains("year") || cycle.Contains("annual")
+                        ? rDate.AddYears(-1)
+                        : rDate.AddMonths(-1);
+
+                    return estStart <= periodEnd && rDate >= periodStart;
+                }).ToList();
+
+            foreach (var sub in subsInPeriod)
+            {
+                var st = sub.GetType();
+                var subStatus = (GetStringProp(st, sub, "Status", "SubscriptionStatus", "PaymentStatus") ?? "active").ToLowerInvariant();
+                var isArchived = GetBoolProp(st, sub, "IsArchived", "IsCancelled");
+                var isActive = !isArchived && !subStatus.Contains("cancel") && !subStatus.Contains("expire") && !subStatus.Contains("suspend");
+
+                var pId = GetLongProp(st, sub, "SubscriptionPlanId", "PlanId") ?? 0;
+                var pName = GetStringProp(st, sub, "PlanName", "Plan", "Tier")
+                    ?? (pId > 0 && planNamesById.TryGetValue(pId, out var mn) ? mn : "Starter");
+
+                var amt = GetDecimalProp(st, sub, "Amount", "MonthlyAmount", "Price", "Rate", "TotalAmount");
+                if (amt <= 0 && pId > 0 && planPricesById.TryGetValue(pId, out var mp)) amt = mp;
+                if (amt <= 0 && planPricesByName.TryGetValue(pName, out var np)) amt = np;
+
+                var cycle = (GetStringProp(st, sub, "Cycle", "BillingCycle", "Interval") ?? "monthly").ToLowerInvariant();
+                if (cycle.Contains("year") || cycle.Contains("annual")) amt = Math.Round(amt / 12m, 2);
+
+                if (isActive)
+                {
+                    activeSubscriptionsCount++;
+                    mrrAmount += amt;
+                    planRevMap[pName] = planRevMap.GetValueOrDefault(pName, 0m) + amt;
+                }
+                else
+                {
+                    planRevMap.TryAdd(pName, 0m);
+                }
+            }
+        }
+        else
+        {
+            var bizInPeriod = selectedPeriod == "all"
+                ? nonArchivedBiz
+                : nonArchivedBiz.Where(b => IsInSelectedPeriod(b.RegisteredAt)).ToList();
+
+            foreach (var b in bizInPeriod)
+            {
+                var pName = string.IsNullOrWhiteSpace(b.PlanName) ? "Starter" : b.PlanName.Trim();
+                var amt = planPricesByName.TryGetValue(pName, out var np) ? np : 0m;
+                activeSubscriptionsCount++;
+                mrrAmount += amt;
+                planRevMap[pName] = planRevMap.GetValueOrDefault(pName, 0m) + amt;
+            }
+        }
+
+        if (planRevMap.Count == 0)
+        {
+            planRevMap["Enterprise"] = 0m;
+            planRevMap["Growth"] = 0m;
+            planRevMap["Starter"] = 0m;
+        }
+
+        PlanRevenueSlices = planRevMap
+            .OrderByDescending(kv => kv.Value)
+            .Select((kv, idx) => new PlanSlice(kv.Key, (double)kv.Value, PlanPalette[idx % PlanPalette.Length]))
+            .ToList();
+
+        arpu = activeSubscriptionsCount > 0 ? Math.Round(mrrAmount / activeSubscriptionsCount, 2) : 0m;
+        var suspendedCount = allBusinesses.Count(b => b.IsArchived || string.Equals(b.Status, "Suspended", StringComparison.OrdinalIgnoreCase));
+        churnRate = allBusinesses.Count > 0 ? Math.Round(suspendedCount * 100.0 / allBusinesses.Count, 1) : 0.0;
+
+        var periodOrders = allOrders.Where(s => IsInSelectedPeriod(s.SaleDate)).ToList();
+        var periodHarvests = allHarvests.Where(h => IsInSelectedPeriod(h.HarvestDate)).ToList();
+        var periodExpenses = allExpenses.Where(e => IsInSelectedPeriod(e.ExpenseDate)).ToList();
+        var periodAttendance = allAttendance.Where(a =>
+        {
+            var dt = GetDateProp(a.GetType(), a, "LogDate", "AttendanceDate", "WorkDate", "Date", "CreatedAt", "Timestamp");
+            return dt.HasValue && IsInSelectedPeriod(dt.Value);
+        }).ToList();
+
+        totalTransactionsCount = periodOrders.Count + periodHarvests.Count + periodExpenses.Count;
+
+        // Build trend buckets according to the selected period so the area chart reacts to period changes
+        if (selectedPeriod == "today")
+        {
+            revenueBuckets = Enumerable.Range(0, 7).Select(offset =>
+            {
+                var hour = Math.Max(0, today.Hour - (6 - offset) * 3);
+                var start = today.AddHours(hour);
+                var end = start.AddHours(3).AddTicks(-1);
+                var rev = allOrders
+                    .Where(s => s.SaleDate >= start && s.SaleDate <= end)
+                    .Sum(OrderAmt);
+                return new MonthBucket(start.ToString("ha", Inv), start, end, rev);
+            }).ToList();
+        }
+        else if (selectedPeriod == "week")
+        {
+            var weekStart = GetWeekStart(today);
+            revenueBuckets = Enumerable.Range(0, 7).Select(d =>
+            {
+                var day = weekStart.AddDays(d);
+                var rev = allOrders
+                    .Where(s => s.SaleDate.Date == day)
+                    .Sum(OrderAmt);
+                return new MonthBucket(day.ToString("ddd", Inv), day, day.AddDays(1).AddTicks(-1), rev);
+            }).ToList();
+        }
+        else if (selectedPeriod == "year")
+        {
+            revenueBuckets = Enumerable.Range(1, 12).Select(m =>
+            {
+                var start = new DateTime(today.Year, m, 1);
+                var end = start.AddMonths(1).AddTicks(-1);
+                var rev = allOrders
+                    .Where(s => s.SaleDate >= start && s.SaleDate <= end)
+                    .Sum(OrderAmt);
+                return new MonthBucket(start.ToString("MMM", Inv), start, end, rev);
+            }).ToList();
+        }
+        else
+        {
+            var months = Enumerable.Range(0, 7)
+                .Select(offset => today.AddMonths(-(6 - offset)))
+                .Select(d => new DateTime(d.Year, d.Month, 1))
+                .ToList();
+
+            revenueBuckets = months.Select(m =>
+            {
+                var end = m.AddMonths(1).AddTicks(-1);
+                var rev = allOrders
+                    .Where(s => s.SaleDate >= m && s.SaleDate <= end && IsInSelectedPeriod(s.SaleDate))
+                    .Sum(OrderAmt);
+                return new MonthBucket(m.ToString("MMM", Inv), m, end, rev);
+            }).ToList();
+        }
+
+        if (revenueBuckets.Count >= 2)
+        {
+            var lastRev = revenueBuckets[^1].Revenue;
+            var prevRev = revenueBuckets[^2].Revenue;
+            if (prevRev > 0)
+            {
+                var pct = (double)((lastRev - prevRev) / prevRev) * 100.0;
+                mrrGrowthLabel = (pct >= 0 ? "+" : "") + pct.ToString("0.0", Inv) + "%";
+            }
+            else
+            {
+                mrrGrowthLabel = lastRev > 0 ? "+100.0%" : "0.0%";
+            }
+        }
+        else
+        {
+            mrrGrowthLabel = "0.0%";
+        }
+
+        ModuleUsage = new()
+        {
+            new("Sales", periodOrders.Count, "#1B5E34"),
+            new("Inventory", allInventory.Count(i =>
+            {
+                var dt = GetDateProp(i.GetType(), i, "CreatedAt", "UpdatedAt", "DateAdded", "LastUpdated");
+                return selectedPeriod == "all" || (dt.HasValue && IsInSelectedPeriod(dt.Value));
+            }), "#1B5E34"),
+            new("Harvest", periodHarvests.Count, "#1B5E34"),
+            new("Expenses", periodExpenses.Count, "#1B5E34"),
+            new("Crops", allCropCycles.Count(c =>
+            {
+                var dt = GetDateProp(c.GetType(), c, "StartDate", "PlantedDate", "CreatedAt", "UpdatedAt");
+                return selectedPeriod == "all" || (dt.HasValue && IsInSelectedPeriod(dt.Value));
+            }), "#1B5E34"),
+            new("Labor", periodAttendance.Count, "#1B5E34"),
+            new("Tenants", nonArchivedBiz.Count(b => IsInSelectedPeriod(b.RegisteredAt)), "#1B5E34"),
+            new("Branches", allBranches.Count(br =>
+            {
+                var dt = GetDateProp(br.GetType(), br, "CreatedAt", "DateCreated", "UpdatedAt");
+                return selectedPeriod == "all" || (dt.HasValue && IsInSelectedPeriod(dt.Value));
+            }), "#1B5E34")
+        };
+
+        var branchCountByBiz = allBranches
+            .GroupBy(br => br.BusinessId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var branchToBiz = allBranches
+            .ToDictionary(br => br.BranchId, br => br.BusinessId);
+
+        var curMonthStart = new DateTime(today.Year, today.Month, 1);
+        var prevMonthStart = curMonthStart.AddMonths(-1);
+        var prevMonthEnd = curMonthStart.AddTicks(-1);
+
+        TopTenants = nonArchivedBiz
+            .Select(b =>
+            {
+                var bizOrders = allOrders.Where(s => branchToBiz.TryGetValue(s.BranchId, out var bId) && bId == b.BusinessId).ToList();
+                var bSales = bizOrders.Where(s => IsInSelectedPeriod(s.SaleDate)).Sum(OrderAmt);
+
+                decimal curBase = selectedPeriod == "all"
+                    ? bizOrders.Where(s => s.SaleDate >= curMonthStart).Sum(OrderAmt)
+                    : bSales;
+                decimal prevBase = selectedPeriod == "all"
+                    ? bizOrders.Where(s => s.SaleDate >= prevMonthStart && s.SaleDate <= prevMonthEnd).Sum(OrderAmt)
+                    : bizOrders.Where(s => !IsInSelectedPeriod(s.SaleDate)).Sum(OrderAmt);
+
+                double growthPct = prevBase > 0
+                    ? Math.Round((double)((curBase - prevBase) / prevBase) * 100.0, 1)
+                    : (curBase > 0 ? 100.0 : 0.0);
+
+                var brCount = branchCountByBiz.GetValueOrDefault(b.BusinessId, 0);
+                var code = string.IsNullOrWhiteSpace(b.TenantCode) ? $"TEN-{b.BusinessId:000}" : b.TenantCode.Trim();
+                var plan = string.IsNullOrWhiteSpace(b.PlanName) ? "Starter" : b.PlanName.Trim();
+                return new Tenant(b.BusinessName ?? $"Business #{b.BusinessId}", code, plan, brCount, bSales, growthPct);
+            })
+            .OrderByDescending(t => t.SalesAmount)
+            .Take(5)
+            .ToList();
+    }
+
+    void GoToTenants() => Nav.NavigateTo("/tenants");
+
+    bool ValidateGeneratorInputs()
+    {
+        genError = "";
+        if (endDate.Date < startDate.Date)
+        {
+            genError = "End date can’t be earlier than the start date.";
+            return false;
+        }
+        if (!includeRevenue && !includeTenants && !includeModules && !includeSystem)
+        {
+            genError = "Please select at least one metric to include.";
+            return false;
+        }
+        return true;
+    }
+
+    async Task GeneratePdfReportAsync()
+    {
+        if (!ValidateGeneratorInputs()) return;
+
+        isGenerating = true;
+        try
+        {
+            var html = BuildPlatformReportHtml();
+            await JS.InvokeVoidAsync("eval", @"
+                window.openPdfPrintWindow = function (htmlContent) {
+                    const existing = document.getElementById('agrinexus-pdf-frame');
+                    if (existing) existing.remove();
+
+                    const iframe = document.createElement('iframe');
+                    iframe.id = 'agrinexus-pdf-frame';
+                    iframe.style.position = 'fixed';
+                    iframe.style.right = '0';
+                    iframe.style.bottom = '0';
+                    iframe.style.width = '1px';
+                    iframe.style.height = '1px';
+                    iframe.style.opacity = '0';
+                    iframe.style.border = '0';
+                    document.body.appendChild(iframe);
+
+                    const win = iframe.contentWindow;
+                    const doc = win && win.document;
+                    if (!win || !doc) return;
+
+                    doc.open();
+                    doc.write(htmlContent);
+                    doc.close();
+
+                    setTimeout(() => {
+                        try {
+                            win.focus();
+                            win.print();
+                        } catch (e) {
+                            console.error('Print error:', e);
+                        }
+                        setTimeout(() => {
+                            const frame = document.getElementById('agrinexus-pdf-frame');
+                            if (frame) frame.remove();
+                        }, 2000);
+                    }, 300);
+                };
+            ");
+
+            await JS.InvokeVoidAsync("openPdfPrintWindow", html);
+
+            toast = $"Platform report (PDF · A4) ({startDate:MMM d} – {endDate:MMM d, yyyy}) ready.";
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(3500);
+            toast = "";
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            genError = "Unable to generate PDF: " + ex.Message;
+        }
+        finally
+        {
+            isGenerating = false;
+        }
+    }
+
+    async Task DownloadReportHtmlAsync()
+    {
+        if (!ValidateGeneratorInputs()) return;
+
+        isGenerating = true;
+        try
+        {
+            var html = BuildPlatformReportHtml();
+            var a4PreviewCss = @"
+        <style>
+          @media screen {
+            html { background: #E5E7EB; padding: 20px 0; }
+            body { max-width: 210mm; min-height: 297mm; margin: 0 auto !important; padding: 14mm !important; background: #FFFFFF; box-shadow: 0 4px 20px rgba(0,0,0,0.12); box-sizing: border-box; }
+          }
+          th, .badge, .kpi { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        </style>";
+
+            var printableHtml = html.Replace("</head>", a4PreviewCss + "\n</head>");
+            var safeFileName = $"Platform_Reports_Analytics_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}.html";
+
+            await JS.InvokeVoidAsync("eval", @"
+                window.downloadAgriNexusReport = function (filename, htmlContent) {
+                    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = filename;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                };
+            ");
+
+            await JS.InvokeVoidAsync("downloadAgriNexusReport", safeFileName, printableHtml);
+
+            toast = $"Downloaded {safeFileName}.";
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(3500);
+            toast = "";
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            genError = "Unable to download report: " + ex.Message;
+        }
+        finally
+        {
+            isGenerating = false;
+        }
+    }
+
+    string GetLogoDataUri()
+    {
+        try
+        {
+            var candidates = new[]
+            {
+                Path.Combine(AppContext.BaseDirectory, "wwwroot", "images", "AgriNexus_finalogo.png"),
+                Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "images", "AgriNexus_finalogo.png")
+            };
+
+            foreach (var path in candidates)
+            {
+                if (File.Exists(path))
+                {
+                    var bytes = File.ReadAllBytes(path);
+                    return "data:image/png;base64," + Convert.ToBase64String(bytes);
+                }
+            }
+        }
+        catch
+        {
+            // Fallback to URL
+        }
+
+        return Nav.ToAbsoluteUri("images/AgriNexus_finalogo.png").ToString();
+    }
+
+    string BuildPlatformReportHtml()
+    {
+        var sb = new StringBuilder();
+        var logoSrc = GetLogoDataUri();
+        var metricsText = System.Net.WebUtility.HtmlEncode(SelectedMetricsSummary);
+
+        var brandLockupHtml = $@"
+            <div style=""display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px;margin-bottom:10px;"">
+                <img src=""{System.Net.WebUtility.HtmlEncode(logoSrc)}"" alt=""AgriNexus Logo"" style=""height:42px;max-width:120px;object-fit:contain;display:block;"" />
+                <div style=""font-size:18px;font-weight:900;letter-spacing:-0.5px;line-height:1.1;"">
+                    <span style=""color:#0A2B1D;"">Agri</span><span style=""color:#78BE3F;"">Nexus</span>
+                </div>
+                <div style=""font-size:12px;font-weight:700;color:#1B5E34;"">Platform Reports &amp; Analytics</div>
+            </div>";
+
+        sb.Append($@"<!DOCTYPE html>
+<html>
+<head>
+<meta charset=""utf-8"" />
+<title>Reports &amp; Analytics</title>
+<style>
+  @page {{ size: A4 portrait; margin: 14mm; }}
+  body {{ font-family: 'Segoe UI', Arial, sans-serif; color: #0A2B1D; margin: 0; padding: 0; font-size: 11px; }}
+  .header {{ border-bottom: 3px solid #1B5E34; padding-bottom: 8px; margin-bottom: 14px; }}
+  .meta-row {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; }}
+  .sub {{ font-size: 10px; color: #475569; }}
+  .badge {{ background: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 10px; }}
+  .kpi-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }}
+  .kpi {{ border: 1px solid #E2ECE6; border-radius: 8px; padding: 8px 10px; background: #FAFDFB; min-width: 0; }}
+  .kpi-lbl {{ font-size: 8.5px; font-weight: 700; text-transform: uppercase; color: #64748B; line-height: 1.2; }}
+  .kpi-val {{ font-size: 11.5px; font-weight: 800; color: #1B5E34; margin-top: 2px; line-height: 1.25; word-break: break-word; }}
+  h3 {{ font-size: 11px; text-transform: uppercase; color: #1B5E34; margin: 14px 0 6px; letter-spacing: 0.4px; }}
+  table {{ width: 100%; border-collapse: collapse; margin-top: 6px; }}
+  th {{ background: #1B5E34; color: #FFFFFF; text-align: left; padding: 7px 8px; font-size: 9.5px; text-transform: uppercase; }}
+  td {{ border-bottom: 1px solid #E2ECE6; padding: 6px 8px; font-size: 10px; }}
+  tr:nth-child(even) td {{ background: #F7FAF8; }}
+  .num {{ text-align: right; }}
+  .footer {{ margin-top: 16px; border-top: 1px solid #E2ECE6; padding-top: 8px; font-size: 9px; color: #64748B; display: flex; justify-content: space-between; }}
+</style>
+</head>
+<body>
+  <div class=""header"">
+    {brandLockupHtml}
+    <div class=""meta-row"">
+      <div class=""sub"">Metrics: <strong>{metricsText}</strong> · Range: <strong>{startDate:MMM d, yyyy}</strong> – <strong>{endDate:MMM d, yyyy}</strong></div>
+      <div class=""badge"">Platform Report · A4 PDF</div>
+    </div>
+  </div>
+
+  <div class=""kpi-grid"">
+    <div class=""kpi""><div class=""kpi-lbl"">Monthly Recurring Revenue</div><div class=""kpi-val"">{Peso(mrrAmount)}</div></div>
+    <div class=""kpi""><div class=""kpi-lbl"">Active Subscriptions</div><div class=""kpi-val"" style=""color:#1B5E34;"">{activeSubscriptionsCount}</div></div>
+    <div class=""kpi""><div class=""kpi-lbl"">Total Transactions</div><div class=""kpi-val"" style=""color:#0A2B1D;"">{totalTransactionsCount:N0}</div></div>
+    <div class=""kpi""><div class=""kpi-lbl"">Sync Health</div><div class=""kpi-val"" style=""color:#2E7D43;"">{syncHealthPct:0.0}%</div></div>
+  </div>");
+
+        if (includeRevenue)
+        {
+            sb.Append("<h3>Revenue by Plan</h3><table><thead><tr><th>Plan</th><th class=\"num\">MRR Amount</th></tr></thead><tbody>");
+            foreach (var p in PlanRevenueSlices)
+                sb.Append($"<tr><td>{System.Net.WebUtility.HtmlEncode(p.Label)}</td><td class=\"num\">{Peso((decimal)p.Amount)}</td></tr>");
+            sb.Append("</tbody></table>");
+        }
+
+        if (includeTenants)
+        {
+            sb.Append("<h3>Top Performing Tenants</h3><table><thead><tr><th>Business</th><th>Code</th><th>Plan</th><th class=\"num\">Branches</th><th class=\"num\">Sales</th></tr></thead><tbody>");
+            foreach (var t in TopTenants)
+                sb.Append($"<tr><td>{System.Net.WebUtility.HtmlEncode(t.Business)}</td><td>{System.Net.WebUtility.HtmlEncode(t.Code)}</td><td>{System.Net.WebUtility.HtmlEncode(t.Plan)}</td><td class=\"num\">{t.Branches}</td><td class=\"num\">{Peso(t.SalesAmount)}</td></tr>");
+            sb.Append("</tbody></table>");
+        }
+
+        if (includeModules)
+        {
+            sb.Append("<h3>Module Activity</h3><table><thead><tr><th>Module</th><th class=\"num\">Transactions</th></tr></thead><tbody>");
+            foreach (var m in ModuleUsage)
+                sb.Append($"<tr><td>{System.Net.WebUtility.HtmlEncode(m.Name)}</td><td class=\"num\">{m.Count:N0}</td></tr>");
+            sb.Append("</tbody></table>");
+        }
+
+        if (includeSystem)
+        {
+            sb.Append($@"<h3>System Health &amp; Sync</h3><table><thead><tr><th>Status</th><th class=""num"">Tenants</th><th class=""num"">Share</th></tr></thead><tbody>
+                <tr><td>Synced Tenants</td><td class=""num"">{syncedTenantsCount}</td><td class=""num"">{syncedPct:0.0}%</td></tr>
+                <tr><td>Pending Sync</td><td class=""num"">{pendingSyncCount}</td><td class=""num"">{pendingPct:0.0}%</td></tr>
+                <tr><td>Offline Tenants</td><td class=""num"">{offlineSyncCount}</td><td class=""num"">{offlinePct:0.0}%</td></tr>
+            </tbody></table>");
+        }
+
+        sb.Append($@"
+  <div class=""footer"">
+    <span>AgriNexus Platform Report · Generated {DateTime.Now:MMM d, yyyy h:mm tt}</span>
+    <span>Save as PDF in print dialog (Paper size: A4)</span>
+  </div>
+</body>
+</html>");
+
+        return sb.ToString();
+    }
+
+    // ---------- HELPERS ----------
+    static string F(double d) => d.ToString("0.##", Inv);
+    static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
+    static string ShortK(double v) => v >= 1000 ? "₱" + (v / 1000.0).ToString("0.#", Inv) + "k" : "₱" + v.ToString("0", Inv);
+
+    static string? GetStringProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                var v = p.GetValue(obj)?.ToString();
+                if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            }
+        }
+        return null;
+    }
+
+    static long? GetLongProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && long.TryParse(p.GetValue(obj)?.ToString(), out var v)) return v;
+        }
+        return null;
+    }
+
+    static decimal GetDecimalProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && decimal.TryParse(p.GetValue(obj)?.ToString(), NumberStyles.Any, Inv, out var v)) return v;
+        }
+        return 0m;
+    }
+
+    static DateTime? GetDateProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.GetValue(obj) is DateTime dt) return dt;
+        }
+        return null;
+    }
+
+    static bool GetBoolProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.GetValue(obj) is bool b) return b;
+        }
+        return false;
     }
 }

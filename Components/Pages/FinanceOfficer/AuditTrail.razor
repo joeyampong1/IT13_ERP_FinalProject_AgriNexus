@@ -1,19 +1,62 @@
 ﻿@page "/audit"
+@using System.Collections
 @using System.Globalization
+@using System.Reflection
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext DbContext
+@inject AgriNexus.Services.AuthService Auth
 
-<div class="mb-4">
-    <h2 class="page-title">Financial Audit Trail</h2>
-    <p class="text-muted mb-0 page-sub">Trace of financial and operational actions affecting this business’s records.</p>
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+    <div>
+        <h2 class="page-title">Financial Audit Trail</h2>
+        <p class="text-muted mb-0 page-sub">
+            <i class="bi bi-building text-success me-1"></i><strong>@BusinessName</strong> · <strong>@ActiveBranch</strong> · trace of financial and operational actions affecting business records.
+        </p>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        @if (isBusinessWide)
+        {
+            <div class="dashboard-filter-wrap">
+                <i class="bi bi-shop dashboard-filter-icon"></i>
+                <select class="dashboard-filter-select" value="@selectedBranchIdStr" @onchange="OnBranchChanged" aria-label="Filter branch">
+                    <option value="all">All Branches</option>
+                    @foreach (var b in businessBranches)
+                    {
+                        <option value="@b.BranchId">@b.BranchName</option>
+                    }
+                </select>
+                <i class="bi bi-chevron-down dashboard-filter-caret"></i>
+            </div>
+        }
+
+        <div class="dashboard-filter-wrap">
+            <i class="bi bi-funnel dashboard-filter-icon"></i>
+            <select class="dashboard-filter-select" value="@selectedPeriod" @onchange="OnPeriodChanged" aria-label="Filter period">
+                <option value="all">All Time</option>
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="year">This Year</option>
+            </select>
+            <i class="bi bi-chevron-down dashboard-filter-caret"></i>
+        </div>
+    </div>
 </div>
 
 <!-- TOOLBAR -->
 <div class="toolbar mb-3">
     <div class="search-box">
         <i class="bi bi-search"></i>
-        <input type="text" placeholder="Search actor, module or detail..." @bind="searchText" @bind:event="oninput" />
+        <input type="text" placeholder="Search actor, module, record or detail..."
+               @bind="searchText"
+               @bind:event="oninput"
+               @bind:after="ResetPagination" />
     </div>
 
-    <select class="filter-select" @bind="actionFilter">
+    <select class="filter-select" @bind="actionFilter" @bind:after="ResetPagination">
         <option value="">All actions</option>
         @foreach (var a in ActionOptions)
         {
@@ -24,78 +67,503 @@
     <span class="text-muted small">@Filtered.Count @(Filtered.Count == 1 ? "entry" : "entries")</span>
 </div>
 
-<!-- TABLE -->
-<div class="panel">
-    <div class="table-wrap">
-        <table class="table log-table align-middle mb-0">
-            <thead>
-                <tr>
-                    <th>When</th>
-                    <th>Actor</th>
-                    <th>Action</th>
-                    <th>Module</th>
-                    <th>Record</th>
-                    <th>Details</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var l in Filtered)
-                {
-                    <tr>
-                        <td class="when">@l.When.ToString("MMM d, yyyy, h:mm tt", Inv)</td>
-                        <td class="col-actor">
-                            <div class="fw-semibold">@l.Actor</div>
-                            <div class="sub">@l.Role</div>
-                        </td>
-                        <td><span class="pill">@l.Action</span></td>
-                        <td class="col-module">@l.Module</td>
-                        <td class="record">@l.Record</td>
-                        <td class="details">@l.Details</td>
-                    </tr>
-                }
-                @if (Filtered.Count == 0)
-                {
-                    <tr><td colspan="6" class="text-center text-muted py-5">No matching entries.</td></tr>
-                }
-            </tbody>
-        </table>
+@if (isLoading)
+{
+    <div class="panel">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading financial audit trail...
+        </div>
     </div>
-</div>
+}
+else
+{
+    <!-- TABLE -->
+    <div class="panel">
+        <div class="table-wrap">
+            <table class="table log-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>When</th>
+                        <th>Actor</th>
+                        <th>Action</th>
+                        <th>Module</th>
+                        <th>Record</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var l in PaginatedLogs)
+                    {
+                        <tr>
+                            <td class="when">@l.When.ToString("MMM d, yyyy, h:mm tt", Inv)</td>
+                            <td class="col-actor">
+                                <div class="fw-semibold">@l.Actor</div>
+                                <div class="sub">@l.Role</div>
+                            </td>
+                            <td><span class="pill @PillClass(l.Action)">@l.Action</span></td>
+                            <td class="col-module">@l.Module</td>
+                            <td class="record">@l.Record</td>
+                            <td class="details">@l.Details</td>
+                        </tr>
+                    }
+                    @if (Filtered.Count == 0)
+                    {
+                        <tr><td colspan="6" class="text-center text-muted py-5">No matching entries.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (Filtered.Count > 0)
+        {
+            <div class="d-flex flex-wrap justify-content-between align-items-center p-3 border-top bg-white" style="flex-shrink: 0; border-color: #E2ECE6 !important; border-radius: 0 0 16px 16px;">
+                <div class="text-muted small mb-2 mb-md-0">
+                    Showing <span class="fw-bold" style="color: #0A2B1D;">@StartEntry</span> - <span class="fw-bold" style="color: #0A2B1D;">@EndEntry</span> of <span class="fw-bold" style="color: #0A2B1D;">@Filtered.Count</span> @(Filtered.Count == 1 ? "entry" : "entries")
+                </div>
+
+                <div class="d-flex gap-1 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-light border px-3 rounded-2 fw-medium" @onclick="PreviousPage" disabled="@(currentPage == 1)">
+                        <i class="bi bi-chevron-left me-1"></i>Previous
+                    </button>
+
+                    @for (int p = 1; p <= TotalPages; p++)
+                    {
+                        var pageNumber = p;
+                        <button type="button" class="btn btn-sm px-3 rounded-2 fw-bold @(currentPage == pageNumber ? "btn-new text-white shadow-sm" : "btn-light border text-dark")"
+                                @onclick="() => GoToPage(pageNumber)">
+                            @pageNumber
+                        </button>
+                    }
+
+                    <button type="button" class="btn btn-sm btn-light border px-3 rounded-2 fw-medium" @onclick="NextPage" disabled="@(currentPage == TotalPages)">
+                        Next<i class="bi bi-chevron-right ms-1"></i>
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
 
 @code {
-    // ---------- MODEL ----------
-    record LogEntry(DateTime When, string Actor, string Role, string Action, string Module, string Record, string Details);
+    record LogEntry(DateTime When, long BranchId, string Actor, string Role, string Action, string Module, string Record, string Details);
 
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    static readonly string[] ActionOptions = { "Create", "Update", "Delete", "Approve", "Payment" };
 
-    // Fixed nga listahan sa actions (parehas sa prototype), dili depende sa data
-    static readonly string[] ActionOptions = { "Create", "Update", "Delete", "Approve", "Payment", "Login", "Config" };
+    long currentBusinessId;
+    long? assignedBranchId;
+    bool isBusinessWide;
+    string selectedBranchIdStr = "all";
+    string selectedPeriod = "all";
+    bool isLoading = true;
 
-    // ---------- STATE ----------
+    string BusinessName = "AgriNexus";
+    string ActiveBranch = "All Branches";
+
+    List<Branch> businessBranches = new();
+    readonly Dictionary<long, string> branchNames = new();
+    readonly Dictionary<long, (string Name, string Role)> userLookup = new();
+    List<LogEntry> logs = new();
+
     string searchText = "";
     string actionFilter = "";
 
-    // ---------- TEMPORARY DATA (ilisi sa database later) ----------
-    // Tenant-level ni: mga aksyon sa sulod sa negosyo (dili sa platform).
-    // Ang 9 ka entries kay gikan sa prototype; ang 3 (Login, Delete, Payment) akong gi-dugang.
-    readonly List<LogEntry> logs = new()
+    private int currentPage = 1;
+    private int pageSize = 20;
+
+    long? EffectiveBranchId => !isBusinessWide && assignedBranchId.HasValue
+        ? assignedBranchId.Value
+        : (long.TryParse(selectedBranchIdStr, out var bid) && bid > 0 ? bid : null);
+
+    protected override async Task OnInitializedAsync()
     {
-        new(new(2026, 10, 24, 10, 41, 0), "Paolo Gutierrez",   "Sales Cashier",       "Payment", "Payments & Collections", "SO-0013",     "Posted cash collection of ₱2,600.00"),
-        new(new(2026, 10, 24, 9, 20, 0),  "Allan Mercado",     "Inventory Officer",   "Update",  "Stock Movements",        "ADJ-0044",    "Adjusted insecticide balance to 2 bottles after physical count"),
-        new(new(2026, 10, 23, 8, 50, 0),  "Ramon Delos Santos", "Branch Manager",     "Create",  "Work Assignments",       "ASG-0114",    "Assigned harvest preparation to Jomar Salvador"),
-        new(new(2026, 10, 22, 14, 10, 0), "Marilou Pangan",    "Labor Harvest Officer", "Create", "Harvest Recording",      "LOT-006",     "Recorded 140 kg ampalaya (Grade B) pending approval"),
-        new(new(2026, 10, 22, 9, 15, 0),  "Cristina Yabut",    "Inventory Officer",   "Create",  "Stock Receiving",        "DR-21098",    "Received 200 empty sacks from Central Luzon Agri Supply"),
-        new(new(2026, 10, 21, 11, 35, 0), "Bernardo Ocampo",   "Accountant",          "Approve", "Expense Management",     "EXP-0031",    "Approved canal clearing and dike repair expense"),
-        new(new(2026, 10, 20, 17, 30, 0), "Maria L. Santos",   "Business Owner",      "Config",  "Staff & Permissions",    "STAFF-008",   "Suspended staff access for Noel Bautista pending review"),
-        new(new(2026, 10, 20, 16, 2, 0),  "Liza Fernandez",    "Branch Manager",      "Create",  "Cash Drawer",            "CS-2026-10-21", "Recorded bank deposit of ₱9,000.00 from previous collection"),
-        new(new(2026, 10, 19, 15, 45, 0), "Bernardo Ocampo",   "Accountant",          "Update",  "Production Costing",     "COST-Q4",     "Allocated shared supplies cost by planted area"),
-        new(new(2026, 10, 18, 8, 5, 0),   "Maria L. Santos",   "Business Owner",      "Login",   "Platform",               "",            "Signed in from Cabanatuan City, Nueva Ecija"),
-        new(new(2026, 10, 17, 14, 20, 0), "Bernardo Ocampo",   "Accountant",          "Delete",  "Expense Management",     "EXP-0027",    "Removed duplicate fuel expense entry before approval"),
-        new(new(2026, 10, 16, 13, 15, 0), "Jhoanna Reyes",     "Sales Cashier",       "Payment", "Payments & Collections", "SO-0010",     "Posted GCash collection of ₱2,860.00"),
+        try
+        {
+            await ResolveScopeAsync();
+            UpdateActiveBranchLabel();
+            await LoadAuditLogsAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ResolveScopeAsync()
+    {
+        User? currentUser = null;
+
+        if (Auth.CurrentUserId > 0)
+        {
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UserId == Auth.CurrentUserId);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserEmail))
+        {
+            var cleanEmail = Auth.CurrentUserEmail.Trim().ToLower();
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+        {
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => (u.FName + " " + u.LName) == Auth.CurrentUserName
+                                       || u.FName == Auth.CurrentUserName);
+        }
+
+        if (currentUser?.BusinessId != null)
+        {
+            currentBusinessId = currentUser.BusinessId.Value;
+            assignedBranchId = currentUser.BranchId;
+        }
+        else
+        {
+            var firstBiz = await DbContext.Businesses
+                .AsNoTracking()
+                .Where(b => !b.IsArchived)
+                .FirstOrDefaultAsync();
+            if (firstBiz != null) currentBusinessId = firstBiz.BusinessId;
+        }
+
+        isBusinessWide = !assignedBranchId.HasValue;
+
+        var biz = await DbContext.Businesses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.BusinessId == currentBusinessId);
+
+        if (biz != null && !string.IsNullOrWhiteSpace(biz.BusinessName))
+            BusinessName = biz.BusinessName.Trim();
+
+        businessBranches = await DbContext.Branches
+            .AsNoTracking()
+            .Where(b => b.BusinessId == currentBusinessId)
+            .OrderBy(b => b.BranchName)
+            .ToListAsync();
+
+        branchNames.Clear();
+        foreach (var b in businessBranches)
+            branchNames[b.BranchId] = b.BranchName;
+
+        if (!isBusinessWide && assignedBranchId.HasValue)
+            selectedBranchIdStr = assignedBranchId.Value.ToString();
+
+        var bizUsers = await DbContext.Users
+            .AsNoTracking()
+            .Where(u => u.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        userLookup.Clear();
+        foreach (var u in bizUsers)
+        {
+            var fullName = $"{u.FName} {u.LName}".Trim();
+            if (string.IsNullOrWhiteSpace(fullName))
+                fullName = u.Email ?? $"User #{u.UserId}";
+            var role = string.IsNullOrWhiteSpace(u.Role) ? "Finance / Staff" : u.Role.Trim();
+            userLookup[u.UserId] = (fullName, role);
+        }
+    }
+
+    private void UpdateActiveBranchLabel()
+    {
+        if (!isBusinessWide && assignedBranchId.HasValue)
+        {
+            ActiveBranch = branchNames.TryGetValue(assignedBranchId.Value, out var name)
+                ? name
+                : $"Branch #{assignedBranchId.Value}";
+            return;
+        }
+
+        if (EffectiveBranchId.HasValue)
+        {
+            ActiveBranch = branchNames.TryGetValue(EffectiveBranchId.Value, out var name)
+                ? name
+                : "Selected Branch";
+            return;
+        }
+
+        ActiveBranch = "All Branches (Business-wide)";
+    }
+
+    async Task OnBranchChanged(ChangeEventArgs e)
+    {
+        if (!isBusinessWide) return;
+        selectedBranchIdStr = e.Value?.ToString() ?? "all";
+        ResetPagination();
+        UpdateActiveBranchLabel();
+        await LoadAuditLogsAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    async Task OnPeriodChanged(ChangeEventArgs e)
+    {
+        selectedPeriod = e.Value?.ToString() ?? "all";
+        ResetPagination();
+        await LoadAuditLogsAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    bool IsInPeriod(DateTime dt)
+    {
+        if (selectedPeriod == "all") return true;
+        var d = dt.Date;
+        var today = DateTime.Today;
+        return selectedPeriod switch
+        {
+            "today" => d == today,
+            "week" => GetWeekStart(d) == GetWeekStart(today),
+            "year" => d.Year == today.Year,
+            _ => d.Year == today.Year && d.Month == today.Month,
+        };
+    }
+
+    static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Monday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
+
+    async Task LoadAuditLogsAsync()
+    {
+        var entries = new List<LogEntry>();
+        var branchIds = businessBranches.Select(b => b.BranchId).ToList();
+        var defaultBranchId = businessBranches.FirstOrDefault()?.BranchId ?? 0L;
+
+        // 1. AuditLogs DbSet (kung naa sa DbContext)
+        var auditProp = DbContext.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(p => p.Name.Equals("AuditLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("FinancialAuditLogs", StringComparison.OrdinalIgnoreCase)
+                              || p.Name.Equals("SystemLogs", StringComparison.OrdinalIgnoreCase));
+
+        if (auditProp?.GetValue(DbContext) is IQueryable rawAuditQuery)
+        {
+            var rawList = await rawAuditQuery.Cast<object>().ToListAsync();
+            foreach (var item in rawList)
+            {
+                var t = item.GetType();
+                var bId = GetLongProp(t, item, "BranchId") ?? defaultBranchId;
+                if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+                if (branchIds.Count > 0 && bId > 0 && !branchIds.Contains(bId)) continue;
+
+                var when = GetDateProp(t, item, "Timestamp", "CreatedAt", "DateCreated", "LogDate") ?? DateTime.Now;
+                if (!IsInPeriod(when)) continue;
+
+                var action = NormalizeAction(GetStringProp(t, item, "Action", "ActionType", "EventType") ?? "Update");
+                if (!ActionOptions.Contains(action, StringComparer.OrdinalIgnoreCase)) continue;
+
+                var actor = GetStringProp(t, item, "ActorName", "UserName", "Actor", "CreatedByName") ?? "System User";
+                var role = GetStringProp(t, item, "Role", "UserRole", "ActorRole") ?? "Staff";
+                var module = GetStringProp(t, item, "Module", "EntityName", "Category") ?? "Finance";
+                var record = GetStringProp(t, item, "Record", "ReferenceNo", "EntityId", "TargetId") ?? "";
+                var details = GetStringProp(t, item, "Details", "Description", "Notes", "Summary") ?? "";
+
+                entries.Add(new(when, bId, actor, role, action, module, record, details));
+            }
+        }
+
+        // 2. Sales Orders & Payments
+        var orders = await DbContext.SalesOrders
+            .AsNoTracking()
+            .Where(s => branchIds.Contains(s.BranchId) || s.BranchId == 0)
+            .ToListAsync();
+
+        foreach (var s in orders)
+        {
+            var bId = s.BranchId == 0 ? defaultBranchId : s.BranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+            if (!IsInPeriod(s.SaleDate)) continue;
+
+            var total = s.NetAmount > 0 ? s.NetAmount : (s.GrossAmount - s.DiscountAmount + s.TaxAmount);
+            var refNo = string.IsNullOrWhiteSpace(s.ReferenceNumber) ? $"SO-{s.SaleId:D4}" : s.ReferenceNumber;
+            var actorInfo = ResolveActor(s);
+
+            entries.Add(new(
+                s.SaleDate,
+                bId,
+                actorInfo.Name,
+                actorInfo.Role,
+                "Create",
+                "Sales & Billing",
+                refNo,
+                $"Recorded sales order totaling {Peso(total)}"
+            ));
+
+            if (s.AmountPaid > 0)
+            {
+                var method = GetStringProp(s.GetType(), s, "PaymentMethod", "PaymentMode", "Method") ?? "payment";
+                entries.Add(new(
+                    s.SaleDate,
+                    bId,
+                    actorInfo.Name,
+                    actorInfo.Role,
+                    "Payment",
+                    "Payments & Collections",
+                    refNo,
+                    $"Posted {method} collection of {Peso(s.AmountPaid)}"
+                ));
+            }
+        }
+
+        // 3. Expenses
+        var expenses = await DbContext.Expenses
+            .AsNoTracking()
+            .Where(e => e.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        foreach (var e in expenses)
+        {
+            var bId = e.BranchId == 0 ? defaultBranchId : e.BranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+            if (!IsInPeriod(e.ExpenseDate)) continue;
+
+            var actorInfo = ResolveActor(e);
+            var action = e.IsArchived ? "Delete" : "Create";
+            var desc = string.IsNullOrWhiteSpace(e.Description) ? (e.Category ?? "Expense") : e.Description.Trim();
+
+            entries.Add(new(
+                e.ExpenseDate,
+                bId,
+                actorInfo.Name,
+                actorInfo.Role,
+                action,
+                "Expense Management",
+                $"EXP-{e.ExpenseId:D4}",
+                $"{(e.IsArchived ? "Archived/removed" : "Logged")} {e.Category ?? "expense"} ({Peso(e.Amount)}) — {desc}"
+            ));
+        }
+
+        // 4. Harvest Records
+        var harvests = await DbContext.HarvestRecords
+            .AsNoTracking()
+            .Where(h => h.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        foreach (var h in harvests)
+        {
+            var bId = GetLongProp(h.GetType(), h, "BranchId") ?? defaultBranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+            if (!IsInPeriod(h.HarvestDate)) continue;
+
+            var crop = GetStringProp(h.GetType(), h, "CropName", "CropType", "Crop") ?? "Produce";
+            var isApproved = string.Equals(h.Status, "Approved", StringComparison.OrdinalIgnoreCase);
+
+            entries.Add(new(
+                h.HarvestDate,
+                bId,
+                "Harvest Officer",
+                "Labor Harvest Officer",
+                isApproved ? "Approve" : "Create",
+                "Harvest & Production Cost",
+                $"LOT-{h.HarvestId:D3}",
+                $"{(isApproved ? "Approved" : "Recorded")} {h.QuantityKg.ToString("N2", Inv)} kg {crop} (Est. cost {Peso(h.QuantityKg * h.UnitValue)})"
+            ));
+        }
+
+        // 5. Inventory Items
+        var invItems = await DbContext.InventoryItems
+            .AsNoTracking()
+            .Where(i => i.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        foreach (var item in invItems)
+        {
+            var bId = item.BranchId ?? defaultBranchId;
+            if (EffectiveBranchId.HasValue && bId != EffectiveBranchId.Value) continue;
+
+            var itemWhen = GetDateProp(item.GetType(), item, "UpdatedAt", "LastModifiedAt", "CreatedAt") ?? DateTime.Today;
+            if (!IsInPeriod(itemWhen)) continue;
+
+            var price = item.SellingPrice > 0m ? item.SellingPrice : item.UnitCost;
+            entries.Add(new(
+                itemWhen,
+                bId,
+                "Inventory Officer",
+                "Inventory Officer",
+                item.IsArchived ? "Delete" : "Update",
+                "Inventory Stocks",
+                string.IsNullOrWhiteSpace(item.ItemCode) ? $"INV-{item.ItemId:D3}" : item.ItemCode,
+                $"{item.ItemName}: {item.QuantityOnHand.ToString("N2", Inv)} {item.Unit} on hand @ {Peso(price)}"
+            ));
+        }
+
+        logs = entries.OrderByDescending(x => x.When).ToList();
+    }
+
+    (string Name, string Role) ResolveActor(object entity)
+    {
+        var userId = GetLongProp(entity.GetType(), entity, "CreatedByUserId", "UpdatedByUserId", "UserId");
+        if (userId.HasValue && userLookup.TryGetValue(userId.Value, out var u))
+            return u;
+
+        var name = GetStringProp(entity.GetType(), entity, "CreatedByName", "CashierName", "ProcessedBy", "CreatedBy");
+        if (!string.IsNullOrWhiteSpace(name))
+            return (name, "Finance / Operations");
+
+        return ("Finance Officer", "Finance");
+    }
+
+    static string NormalizeAction(string raw)
+    {
+        var clean = (raw ?? "").Trim();
+        foreach (var opt in ActionOptions)
+        {
+            if (clean.Contains(opt, StringComparison.OrdinalIgnoreCase))
+                return opt;
+        }
+        return string.IsNullOrWhiteSpace(clean) ? "Update" : clean;
+    }
+
+    static string PillClass(string action) => action switch
+    {
+        "Approve" or "Payment" => "pill-green",
+        "Delete" => "pill-red",
+        "Update" => "pill-earth",
+        _ => ""
     };
 
-    // ---------- COMPUTED ----------
+    static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
+
+    static string? GetStringProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                var v = p.GetValue(obj)?.ToString();
+                if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            }
+        }
+        return null;
+    }
+
+    static long? GetLongProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && long.TryParse(p.GetValue(obj)?.ToString(), out var v)) return v;
+        }
+        return null;
+    }
+
+    static DateTime? GetDateProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.GetValue(obj) is DateTime dt) return dt;
+        }
+        return null;
+    }
+
+    // ---------- FILTERED & PAGINATION ----------
     List<LogEntry> Filtered => logs
+        .Where(l => !EffectiveBranchId.HasValue || l.BranchId == EffectiveBranchId.Value)
+        .Where(l => IsInPeriod(l.When))
         .Where(l => string.IsNullOrEmpty(actionFilter) || l.Action == actionFilter)
         .Where(l => string.IsNullOrWhiteSpace(searchText)
             || l.Actor.Contains(searchText, StringComparison.OrdinalIgnoreCase)
@@ -104,4 +572,23 @@
             || l.Record.Contains(searchText, StringComparison.OrdinalIgnoreCase))
         .OrderByDescending(l => l.When)
         .ToList();
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling((double)Filtered.Count / pageSize));
+    private int StartEntry => Filtered.Count == 0 ? 0 : (currentPage - 1) * pageSize + 1;
+    private int EndEntry => Math.Min(currentPage * pageSize, Filtered.Count);
+
+    private IEnumerable<LogEntry> PaginatedLogs
+    {
+        get
+        {
+            if (currentPage > TotalPages) currentPage = TotalPages;
+            if (currentPage < 1) currentPage = 1;
+            return Filtered.Skip((currentPage - 1) * pageSize).Take(pageSize);
+        }
+    }
+
+    private void GoToPage(int page) => currentPage = page;
+    private void PreviousPage() { if (currentPage > 1) currentPage--; }
+    private void NextPage() { if (currentPage < TotalPages) currentPage++; }
+    private void ResetPagination() => currentPage = 1;
 }

@@ -226,3 +226,16 @@
     color: #475569;
     border-color: #DCE6E0;
 }
+
+.btn-new {
+    background-color: #1B5E34;
+    border: 1px solid #1B5E34;
+    color: #FFFFFF;
+}
+
+    .btn-new:hover,
+    .btn-new:focus {
+        background-color: #144827;
+        border-color: #144827;
+        color: #FFFFFF;
+    }

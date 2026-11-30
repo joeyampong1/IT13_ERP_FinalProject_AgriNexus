@@ -1,559 +1,1884 @@
 ﻿@page "/finance-analytics"
+@using System.Collections
 @using System.Globalization
+@using System.IO
+@using System.Reflection
 @using System.Text
+@using Microsoft.EntityFrameworkCore
+@using AgriNexus.DataLayer
+@using AgriNexus.DataLayer.Models
+@inject AgriNexusDbContext DbContext
+@inject AgriNexus.Services.AuthService Auth
+@inject IJSRuntime JS
+@inject NavigationManager Nav
 
-<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+<div class="fa-header d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
         <h2 class="page-title">Financial Analytics</h2>
-        <p class="text-muted mb-0 page-sub">In-depth analysis of revenue, costs, taxes, and bottom-line profitability.</p>
+        <p class="text-muted mb-0 page-sub">
+            <i class="bi bi-building text-success me-1"></i><strong>@BusinessName</strong> · <strong>@ActiveBranch</strong> · in-depth analysis of revenue, costs, taxes, and bottom-line profitability.
+        </p>
     </div>
-    <div class="d-flex align-items-center gap-2 bg-white border shadow-sm rounded-3 px-3 py-1" style="border-color: var(--border-color) !important;">
-        <i class="bi bi-calendar3 text-success"></i>
-        <select class="filter-select border-0 shadow-none bg-transparent fw-bold p-0 pe-4" style="min-width: 140px; font-size: 0.9rem; cursor: pointer;">
-            <option>This Month</option>
-            <option>Last 30 Days</option>
-            <option>This Quarter</option>
-            <option>Year to Date</option>
-        </select>
+
+    <div class="fa-toolbar d-flex align-items-center gap-2 flex-wrap">
+        @if (canSelectBranch)
+        {
+            <div class="fa-filter">
+                <i class="bi bi-shop fa-filter-icon"></i>
+                <select class="fa-filter-select" value="@selectedBranchIdStr" @onchange="OnBranchChanged" aria-label="Filter branch">
+                    <option value="all">All Branches</option>
+                    @foreach (var b in businessBranches)
+                    {
+                        <option value="@b.BranchId">@b.BranchName</option>
+                    }
+                </select>
+                <i class="bi bi-chevron-down fa-filter-caret"></i>
+            </div>
+        }
+
+        <div class="fa-filter">
+            <i class="bi bi-calendar3 fa-filter-icon"></i>
+            <select class="fa-filter-select" value="@selectedPeriod" @onchange="OnPeriodChanged" aria-label="Filter period">
+                <option value="all">All Time</option>
+                <option value="today">Today</option>
+                <option value="week">This Week</option>
+                <option value="month">This Month</option>
+                <option value="year">This Year</option>
+            </select>
+            <i class="bi bi-chevron-down fa-filter-caret"></i>
+        </div>
+
+        <button type="button" class="btn-outline-lg" @onclick="() => showGen = !showGen">
+            <i class="bi bi-file-earmark-bar-graph text-success"></i> Generate report
+        </button>
     </div>
 </div>
 
 <!-- REPORT GENERATOR PANEL -->
-<div class="card-box mb-4" style="background: linear-gradient(to right, #ffffff, #f8fafc); border-left: 4px solid var(--primary-green);">
-    <div class="panel-title mb-3"><i class="bi bi-file-earmark-spreadsheet text-success me-2"></i>Generate Financial Statement</div>
-    <div class="row g-3 align-items-end">
-        <div class="col-md-3">
-            <label class="form-label fw-semibold text-muted" style="font-size: 0.8rem;">Start Date</label>
-            <input type="date" class="form-control" @bind="startDate" />
-        </div>
-        <div class="col-md-3">
-            <label class="form-label fw-semibold text-muted" style="font-size: 0.8rem;">End Date</label>
-            <input type="date" class="form-control" @bind="endDate" />
-        </div>
-        <div class="col-md-3">
-            <label class="form-label fw-semibold text-muted" style="font-size: 0.8rem;">Report Type</label>
-            <select class="form-select">
-                <option>Profit & Loss (Income Statement)</option>
-                <option>Tax Summary Report</option>
-                <option>Balance Sheet</option>
-                <option>Cash Flow Statement</option>
-            </select>
-        </div>
-        <div class="col-md-3">
-            <label class="form-label fw-semibold text-muted" style="font-size: 0.8rem;">Format</label>
-            <div class="d-flex gap-2">
-                <select class="form-select" style="width: 100px;">
-                    <option>PDF</option>
-                    <option>Excel</option>
-                </select>
-                <button class="btn btn-primary fw-bold flex-grow-1" @onclick="GenerateReport">
-                    <i class="bi bi-download me-1"></i> Generate
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- MAIN KPI CARDS -->
-<div class="row g-3 mb-3">
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="stat-card h-100">
-            <span class="card-title">GROSS REVENUE</span>
-            <div class="card-value mt-2">₱485,400.00</div>
-            <div class="text-muted small mt-1 text-success fw-bold"><i class="bi bi-arrow-up-right"></i> +12.5%</div>
-        </div>
-    </div>
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="stat-card h-100">
-            <span class="card-title">COGS (Cost of Goods)</span>
-            <div class="card-value mt-2 text-danger">-₱150,000.00</div>
-            <div class="text-muted small mt-1">Direct costs</div>
-        </div>
-    </div>
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="stat-card h-100">
-            <span class="card-title">OPERATING EXPENSES</span>
-            <div class="card-value mt-2 text-danger">-₱94,652.00</div>
-            <div class="text-muted small mt-1">Admin & Utilities</div>
-        </div>
-    </div>
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="stat-card h-100">
-            <span class="card-title">NET INCOME</span>
-            <div class="card-value mt-2 text-success fw-bolder">₱182,500.00</div>
-            <div class="text-muted small mt-1">Bottom line</div>
-        </div>
-    </div>
-</div>
-
-<!-- MINI KPI BAR -->
-<div class="row g-2 mb-4">
-    <div class="col-6 col-md-3">
-        <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-            <span class="text-muted small fw-bold">Gross Margin</span>
-            <span class="fw-bold text-success">69.1%</span>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-            <span class="text-muted small fw-bold">Tax Liability</span>
-            <span class="fw-bold text-danger">₱58,248</span>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-            <span class="text-muted small fw-bold">AR Turnover</span>
-            <span class="fw-bold text-dark">15 Days</span>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-            <span class="text-muted small fw-bold">Current Ratio</span>
-            <span class="fw-bold text-dark">2.4</span>
-        </div>
-    </div>
-</div>
-
-<!-- TABS -->
-<div class="tabs mb-4">
-    <button type="button" class="tab-btn @(activeTab == "revenue" ? "active" : "")" @onclick='() => activeTab = "revenue"'>Revenue &amp; profit</button>
-    <button type="button" class="tab-btn @(activeTab == "profit" ? "active" : "")" @onclick='() => activeTab = "profit"'>Profit estimation</button>
-    <button type="button" class="tab-btn @(activeTab == "collections" ? "active" : "")" @onclick='() => activeTab = "collections"'>Collections report</button>
-</div>
-
-<!-- ======================= REVENUE & PROFIT TAB ======================= -->
-@if (activeTab == "revenue")
+@if (showGen)
 {
-    <div class="row g-4 mb-4">
-        <!-- Cash Flow Trend -->
-        <div class="col-12 col-lg-7">
-            <div class="stat-card h-100">
-                <div class="panel-title">Cash Flow Trend</div>
-                <div class="panel-sub">Inflow vs Outflow</div>
-                <svg viewBox="0 0 600 280" class="w-100 mt-3" style="max-height: 280px;">
-                    @for (int i = 0; i <= 4; i++)
-                    {
-                        var y = 20 + i * 60;
-                        <g>
-                            <line x1="50" x2="580" y1="@y" y2="@y" stroke="#E2E8F0" stroke-dasharray="4 4" />
-                            <text x="40" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@(500 - (i * 125))k</text>
-                        </g>
-                    }
-                    <polyline points="50,220 150,180 250,150 350,160 450,110 580,80" fill="none" stroke="#1B5E34" stroke-width="4" stroke-linecap="round" />
-                    <polyline points="50,250 150,220 250,190 350,195 450,160 580,130" fill="none" stroke="#DC2626" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round" />
-                    <g>
-                        <text x="50" y="270" text-anchor="middle" font-size="11" fill="#64748B">Jan</text>
-                        <text x="150" y="270" text-anchor="middle" font-size="11" fill="#64748B">Feb</text>
-                        <text x="250" y="270" text-anchor="middle" font-size="11" fill="#64748B">Mar</text>
-                        <text x="350" y="270" text-anchor="middle" font-size="11" fill="#64748B">Apr</text>
-                        <text x="450" y="270" text-anchor="middle" font-size="11" fill="#64748B">May</text>
-                        <text x="580" y="270" text-anchor="middle" font-size="11" fill="#64748B">Jun</text>
-                    </g>
-                </svg>
-                <div class="d-flex justify-content-center gap-4 mt-2 small fw-semibold">
-                    <span><span class="legend-dot" style="background:#1B5E34"></span> Cash Inflow</span>
-                    <span><span class="legend-dot" style="background:#DC2626"></span> Cash Outflow</span>
+    <div class="card-box gen-panel mb-4" style="background: linear-gradient(to right, #ffffff, #f8fafc); border-left: 4px solid #1B5E34;">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div class="panel-title mb-0"><i class="bi bi-file-earmark-pdf text-success me-2"></i>Generate Financial Statement (PDF · A4)</div>
+            <span class="badge rounded-pill px-3 py-1 fw-semibold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE; font-size: 0.72rem;">
+                @GeneratorBranchLabel
+            </span>
+        </div>
+
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-md-2">
+                <label class="form-label">Start date</label>
+                <input type="date" class="form-control" @bind="startDate" />
+            </div>
+            <div class="col-12 col-md-2">
+                <label class="form-label">End date</label>
+                <input type="date" class="form-control" @bind="endDate" />
+            </div>
+            @if (canSelectBranch)
+            {
+                <div class="col-12 col-md-3">
+                    <label class="form-label">Branch scope</label>
+                    <select class="form-select" @bind="reportBranchIdStr">
+                        <option value="all">All Branches</option>
+                        @foreach (var b in businessBranches)
+                        {
+                            <option value="@b.BranchId">@b.BranchName</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div class="col-12 @(canSelectBranch ? "col-md-3" : "col-md-5")">
+                <label class="form-label">Report type</label>
+                <select class="form-select" @bind="reportType">
+                    <option>Profit &amp; Loss Summary</option>
+                    <option>Expenses Report</option>
+                    <option>Inventory Stocks &amp; Salable Value</option>
+                    <option>Sales Tax Total</option>
+                    <option>Gross &amp; Net Income</option>
+                    <option>Total Production Cost</option>
+                    <option>Sales Total</option>
+                    <option>Branch Performance</option>
+                    <option>Collections Report</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-2">
+                <label class="form-label d-none d-md-block">&nbsp;</label>
+                <div class="d-flex gap-1">
+                    <button type="button" class="btn-generate flex-fill" @onclick="GeneratePdfReportAsync" disabled="@generating" title="Print / Save as PDF">
+                        <i class="bi bi-printer-fill"></i> @(generating ? "…" : "PDF")
+                    </button>
+                    <button type="button" class="btn-outline-lg px-2" @onclick="DownloadReportHtmlAsync" disabled="@generating" title="Download Report">
+                        <i class="bi bi-download"></i>
+                    </button>
                 </div>
             </div>
         </div>
+        @if (!string.IsNullOrEmpty(genError))
+        {
+            <div class="err mt-2">@genError</div>
+        }
+    </div>
+}
 
-        <!-- Expense Breakdown (Donut) -->
-        <div class="col-12 col-lg-5">
+@if (isLoading)
+{
+    <div class="panel">
+        <div class="text-muted py-5 text-center">
+            <div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>
+            Loading financial analytics...
+        </div>
+    </div>
+}
+else
+{
+    <!-- MAIN KPI CARDS -->
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-sm-6 col-xl-3">
             <div class="stat-card h-100">
-                <div class="panel-title">Expense & Tax Breakdown</div>
-                <div class="panel-sub">Where the money goes</div>
-                <div class="d-flex justify-content-center my-3 position-relative">
-                    <svg viewBox="0 0 200 200" width="170" height="170">
-                        @{
-                            double offset = 0;
-                        }
-                        @foreach (var e in ExpenseSlices)
-                        {
-                            var len = e.Amount / TotalExpense * 2 * Math.PI * 70;
-                            var dash = Math.Max(len - 4, 0.5);
-                            <circle cx="100" cy="100" r="70" fill="none" stroke="@e.Color" stroke-width="25"
-                                    stroke-dasharray="@($"{dash} {2 * Math.PI * 70 - dash}")"
-                                    stroke-dashoffset="@(-offset)"
-                                    transform="rotate(-90 100 100)" />
-                            offset += len;
-                        }
-                    </svg>
-                    <div class="position-absolute top-50 start-50 translate-middle text-center">
-                        <h4 class="fw-bold mb-0 text-dark">₱302k</h4>
-                        <span class="text-muted" style="font-size: 0.75rem;">Total Out</span>
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <span class="card-title">GROSS REVENUE (@PeriodLabel.ToUpperInvariant())</span>
+                    <div class="stat-icon"><i class="bi bi-graph-up-arrow"></i></div>
+                </div>
+                <div class="mt-3">
+                    <div class="card-value">@Peso(GrossRevenue)</div>
+                    <div class="text-muted small mt-1 pos fw-bold">
+                        <i class="bi bi-arrow-up-right"></i> Net: @Peso(periodRevenue)
                     </div>
                 </div>
-                <div class="d-flex justify-content-center gap-3 small fw-semibold flex-wrap mt-2">
-                    @foreach (var e in ExpenseSlices)
-                    {
-                        <span><span class="legend-dot" style="background:@e.Color"></span>@e.Label</span>
-                    }
-                </div>
             </div>
         </div>
-    </div>
 
-    <div class="row g-4 mb-4">
-        <!-- OpEx vs Tax Bar Chart -->
-        <div class="col-12 col-lg-5">
+        <div class="col-12 col-sm-6 col-xl-3">
             <div class="stat-card h-100">
-                <div class="panel-title mb-3">Operating Exp vs Taxes</div>
-                <div class="panel-sub">Monthly comparison</div>
-                <svg viewBox="0 0 300 250" class="w-100" style="max-height: 220px;">
-                    @for (int i = 0; i < MonthlyTrend.Count; i++)
-                    {
-                        var m = MonthlyTrend[i];
-                        var opexH = (m.OpEx / 100000.0) * 150;
-                        var taxH = (m.Tax / 50000.0) * 150;
-                        var x = 30 + i * 45;
-                        <g>
-                            <rect x="@x" y="@(200 - opexH)" width="18" height="@opexH" fill="#F59E0B" rx="4" />
-                            <rect x="@(x + 20)" y="@(200 - taxH)" width="18" height="@taxH" fill="#DC2626" rx="4" />
-                            <text x="@(x + 19)" y="220" text-anchor="middle" font-size="10" fill="#64748B" font-weight="600">@m.Month</text>
-                        </g>
-                    }
-                </svg>
-                <div class="d-flex justify-content-center gap-3 mt-2 small fw-semibold">
-                    <span><span class="legend-dot" style="background:#F59E0B"></span> OpEx</span>
-                    <span><span class="legend-dot" style="background:#DC2626"></span> Tax</span>
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <span class="card-title">COGS (COST OF GOODS)</span>
+                    <div class="stat-icon stat-icon-earth"><i class="bi bi-box-seam"></i></div>
+                </div>
+                <div class="mt-3">
+                    <div class="card-value @(CogsAmount > 0 ? "neg" : "")">@(CogsAmount > 0 ? "−" + Peso(CogsAmount) : Peso(0m))</div>
+                    <div class="text-muted small mt-1">Direct production costs</div>
                 </div>
             </div>
         </div>
 
-        <!-- Profit Margins -->
-        <div class="col-12 col-lg-7">
+        <div class="col-12 col-sm-6 col-xl-3">
             <div class="stat-card h-100">
-                <div class="panel-title">Profit Margin Analysis</div>
-                <div class="panel-sub">Gross Margin vs Net Margin (%)</div>
-                <svg viewBox="0 0 500 250" class="w-100 mt-3" style="max-height: 220px;">
-                    @for (int i = 0; i < MonthlyTrend.Count; i++)
-                    {
-                        var m = MonthlyTrend[i];
-                        var grossMarginH = (65 + (i * 2)) / 100.0 * 150;
-                        var netMarginH = (30 + (i * 3)) / 100.0 * 150;
-                        var x = 40 + i * 70;
-                        <g>
-                            <rect x="@x" y="@(200 - grossMarginH)" width="25" height="@grossMarginH" fill="#62A834" rx="4" />
-                            <rect x="@(x + 30)" y="@(200 - netMarginH)" width="25" height="@netMarginH" fill="#1B5E34" rx="4" />
-                            <text x="@(x + 27)" y="220" text-anchor="middle" font-size="10" fill="#64748B" font-weight="600">@m.Month</text>
-                        </g>
-                    }
-                    @for (int i = 0; i <= 4; i++)
-                    {
-                        var y = 20 + i * 45;
-                        <g>
-                            <line x1="30" x2="480" y1="@y" y2="@y" stroke="#E2E8F0" stroke-dasharray="4 4" />
-                            <text x="20" y="@(y + 4)" text-anchor="end" font-size="10" fill="#64748B">@((100 - i * 25))%</text>
-                        </g>
-                    }
-                </svg>
-                <div class="d-flex justify-content-center gap-4 mt-2 small fw-semibold">
-                    <span><span class="legend-dot" style="background:#62A834"></span> Gross Margin</span>
-                    <span><span class="legend-dot" style="background:#1B5E34"></span> Net Margin</span>
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <span class="card-title">OPERATING EXPENSES</span>
+                    <div class="stat-icon stat-icon-moss"><i class="bi bi-wallet2"></i></div>
+                </div>
+                <div class="mt-3">
+                    <div class="card-value @(periodExpenses > 0 ? "neg" : "")">@(periodExpenses > 0 ? "−" + Peso(periodExpenses) : Peso(0m))</div>
+                    <div class="text-muted small mt-1">@expenseEntriesCount expense entries</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <span class="card-title">NET INCOME</span>
+                    <div class="stat-icon @(NetIncome < 0 ? "stat-icon-earth" : "stat-icon-leaf")"><i class="bi bi-piggy-bank"></i></div>
+                </div>
+                <div class="mt-3">
+                    <div class="card-value @(NetIncome < 0 ? "neg" : "pos") fw-bolder">@PesoSigned(NetIncome)</div>
+                    <div class="text-muted small mt-1">Bottom line (@NetMarginPct% net margin)</div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- MONTHLY FINANCIAL SUMMARY TABLE -->
-    <div class="panel mb-4">
-        <div class="panel-head">
-            <div class="panel-title">Monthly financial summary</div>
-            <div class="panel-sub mb-0">Revenue, collections, cost and margin per month</div>
-        </div>
-        <div class="table-wrap">
-            <table class="table data-table align-middle mb-0">
-                <thead>
-                    <tr>
-                        <th>Month</th>
-                        <th>Revenue</th>
-                        <th>Collections</th>
-                        <th>Expenses</th>
-                        <th>Estimated profit</th>
-                        <th>Margin</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var m in months)
-                    {
-                        <tr>
-                            <td>@m.Label</td>
-                            <td class="text-nowrap">@Peso(m.Revenue)</td>
-                            <td class="text-nowrap">@Peso(m.Collections)</td>
-                            <td class="text-nowrap">@Peso(m.Expenses)</td>
-                            <td class="text-nowrap @(m.Profit < 0 ? "neg" : m.Profit > 0 ? "pos" : "")">@PesoSigned(m.Profit)</td>
-                            <td>@m.Margin%</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </div>
-}
-
-<!-- ======================= PROFIT ESTIMATION TAB ======================= -->
-@if (activeTab == "profit")
-{
-    <div class="row g-3">
-        <div class="col-12 col-lg-6">
-            <div class="panel h-100">
-                <div class="panel-head">
-                    <div class="panel-title">Top customers by sales value</div>
-                    <div class="panel-sub mb-0">Contribution to revenue</div>
-                </div>
-                <div class="table-wrap">
-                    <table class="table data-table align-middle mb-0">
-                        <thead><tr><th>Customer</th><th>Sales value</th><th>Share</th></tr></thead>
-                        <tbody>
-                            @foreach (var c in customers)
-                            {
-                                <tr>
-                                    <td class="col-name">@c.Name</td>
-                                    <td class="text-nowrap">@Peso(c.Value)</td>
-                                    <td>@Share(c.Value, CustomerTotal)%</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
+    <!-- MINI KPI BAR -->
+    <div class="row g-2 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="mini-kpi-card">
+                <span class="text-muted small fw-bold">Gross Margin</span>
+                <span class="fw-bold @(GrossMarginPct < 0 ? "neg" : "pos")">@GrossMarginPct.ToString("0.0", Inv)%</span>
             </div>
         </div>
-
-        <div class="col-12 col-lg-6">
-            <div class="panel h-100">
-                <div class="panel-head">
-                    <div class="panel-title">Cost by category</div>
-                    <div class="panel-sub mb-0">Operating cost allocation</div>
-                </div>
-                <div class="table-wrap">
-                    <table class="table data-table align-middle mb-0">
-                        <thead><tr><th>Category</th><th>Amount</th><th>Share</th></tr></thead>
-                        <tbody>
-                            @foreach (var c in costs)
-                            {
-                                <tr>
-                                    <td class="col-name">@c.Name</td>
-                                    <td class="text-nowrap">@Peso(c.Value)</td>
-                                    <td>@Share(c.Value, CostTotal)%</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
+        <div class="col-6 col-md-3">
+            <div class="mini-kpi-card">
+                <span class="text-muted small fw-bold">Tax Liability</span>
+                <span class="fw-bold" style="color: #5C3A1E;">@Peso(periodTax)</span>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="mini-kpi-card">
+                <span class="text-muted small fw-bold">AR Turnover</span>
+                <span class="fw-bold text-dark">@ArTurnoverDays Days</span>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="mini-kpi-card">
+                <span class="text-muted small fw-bold">Current Ratio</span>
+                <span class="fw-bold text-dark">@CurrentRatio.ToString("0.0", Inv)</span>
             </div>
         </div>
     </div>
-}
 
-<!-- ======================= COLLECTIONS REPORT TAB ======================= -->
-@if (activeTab == "collections")
-{
-    <div class="row g-3 mb-4">
-        <div class="col-12 col-lg-4">
-            <div class="card-box h-100">
-                <div class="panel-title">Collections by method</div>
-                <div class="panel-sub">Cash, GCash, bank and check</div>
-                <div class="d-flex justify-content-center my-3">
-                    <svg viewBox="0 0 200 200" width="220" height="220" role="img" aria-label="Collections by method">
-                        @{
-                            double offset = 0;
-                        }
-                        @foreach (var m in methods)
+    <!-- TABS -->
+    <div class="tabs mb-4">
+        <button type="button" class="tab-btn @(activeTab == "revenue" ? "active" : "")" @onclick='() => activeTab = "revenue"'>Revenue &amp; profit</button>
+        <button type="button" class="tab-btn @(activeTab == "profit" ? "active" : "")" @onclick='() => activeTab = "profit"'>Profit estimation</button>
+        <button type="button" class="tab-btn @(activeTab == "collections" ? "active" : "")" @onclick='() => activeTab = "collections"'>Collections report</button>
+    </div>
+
+    <!-- ======================= REVENUE & PROFIT TAB ======================= -->
+    @if (activeTab == "revenue")
+    {
+        <div class="row g-4 mb-4">
+            <!-- Cash Flow Trend -->
+            <div class="col-12 col-lg-7">
+                <div class="stat-card h-100">
+                    <div class="panel-title">Cash Flow Trend</div>
+                    <div class="panel-sub">Inflow vs Outflow (@TrendSubtitle · @ActiveBranch)</div>
+                    <svg viewBox="0 0 600 280" class="w-100 mt-3" style="max-height: 280px;" role="img" aria-label="Cash Flow Trend">
+                        @for (int i = 0; i <= 4; i++)
                         {
-                            var len = (double)(m.Value / MethodTotal) * Circ;
-                            var dash = Math.Max(len - 2, 0.5);
-                            <circle cx="100" cy="100" r="@Radius" fill="none" stroke="@m.Color" stroke-width="30"
-                                    stroke-dasharray="@F(dash) @F(Circ - dash)"
-                                    stroke-dashoffset="@F(-offset)"
-                                    transform="rotate(-90 100 100)" />
-                            offset += len;
+                            var y = 20 + i * 60;
+                            var val = CashFlowMax / 4 * (4 - i);
+                            <g>
+                                <line x1="55" x2="580" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="4 4" />
+                                <text x="45" y="@(y + 4)" text-anchor="end" font-size="11" fill="#64748B">@AxisLabel(val)</text>
+                            </g>
+                        }
+                        @if (InflowPolyline.Length > 0)
+                        {
+                            <polyline points="@InflowPolyline" fill="none" stroke="#1B5E34" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+                            <polyline points="@OutflowPolyline" fill="none" stroke="#5C3A1E" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round" stroke-linejoin="round" />
+                        }
+                        @for (int i = 0; i < CashFlowPoints.Count; i++)
+                        {
+                            var pt = CashFlowPoints[i];
+                            <g>
+                                <circle cx="@F(pt.X)" cy="@F(pt.InY)" r="4" fill="#FFFFFF" stroke="#78BE3F" stroke-width="2.5" />
+                                <circle cx="@F(pt.X)" cy="@F(pt.OutY)" r="3.5" fill="#FFFFFF" stroke="#5C3A1E" stroke-width="2" />
+                                <text x="@F(pt.X)" y="270" text-anchor="middle" font-size="11" fill="#64748B">@pt.Label</text>
+                            </g>
                         }
                     </svg>
-                </div>
-                <div class="d-flex justify-content-center gap-3 small text-muted flex-wrap">
-                    @foreach (var m in methods.OrderBy(x => x.Order))
-                    {
-                        <span><span class="legend-dot" style="background:@m.Color"></span>@m.Name</span>
-                    }
+                    <div class="d-flex justify-content-center gap-4 mt-2 small fw-semibold">
+                        <span style="color:#1B5E34;"><span class="legend-dot" style="background:#1B5E34"></span> Cash Inflow</span>
+                        <span style="color:#5C3A1E;"><span class="legend-dot" style="background:#5C3A1E"></span> Cash Outflow</span>
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <div class="col-12 col-lg-8">
-            <div class="panel h-100">
-                <div class="panel-head">
-                    <div class="panel-title">Sales and collection report</div>
-                    <div class="panel-sub mb-0">Recorded by cashier</div>
-                </div>
-                <div class="table-wrap">
-                    <table class="table data-table align-middle mb-0">
-                        <thead><tr><th>Cashier</th><th>Collected</th><th>Payments</th></tr></thead>
-                        <tbody>
-                            @foreach (var c in cashiers)
+            <!-- Expense & Tax Breakdown (Donut) -->
+            <div class="col-12 col-lg-5">
+                <div class="stat-card h-100">
+                    <div class="panel-title">Expense &amp; Tax Breakdown</div>
+                    <div class="panel-sub">Where the money goes (@ActiveBranch · @PeriodLabel)</div>
+                    <div class="d-flex justify-content-center my-3 position-relative">
+                        <svg viewBox="0 0 200 200" width="175" height="175" role="img" aria-label="Expense and Tax Breakdown">
+                            @if (TotalBreakdown > 0)
                             {
-                                <tr>
-                                    <td>@c.Name</td>
-                                    <td class="text-nowrap">@Peso(c.Collected)</td>
-                                    <td>@c.Payments</td>
-                                </tr>
+                                double offset = 0;
+                                @foreach (var e in BreakdownSlices.Where(x => x.Amount > 0))
+                                {
+                                    var len = e.Amount / TotalBreakdown * Circ;
+                                    var dash = Math.Max(len - 4, 0.5);
+                                    <circle cx="100" cy="100" r="@Radius" fill="none" stroke="@e.Color" stroke-width="25"
+                                            stroke-dasharray="@($"{F(dash)} {F(Circ - dash)}")"
+                                            stroke-dashoffset="@F(-offset)"
+                                            transform="rotate(-90 100 100)" />
+                                    offset += len;
+                                }
                             }
-                        </tbody>
-                    </table>
+                            else
+                            {
+                                <circle cx="100" cy="100" r="@Radius" fill="none" stroke="#E2ECE6" stroke-width="25" />
+                            }
+                        </svg>
+                        <div class="position-absolute top-50 start-50 translate-middle text-center" style="pointer-events:none;">
+                            <h4 class="fw-bold mb-0 text-dark">@Short(TotalOutflowAmount)</h4>
+                            <span class="text-muted" style="font-size: 0.75rem;">Total Out</span>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-center gap-3 small fw-semibold flex-wrap mt-2">
+                        @foreach (var e in BreakdownSlices)
+                        {
+                            <span><span class="legend-dot" style="background:@e.Color"></span>@e.Label</span>
+                        }
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
 
-    <div class="panel">
-        <div class="panel-head">
-            <div class="panel-title">Outstanding receivables</div>
-            <div class="panel-sub mb-0">Balances still to be collected, largest first</div>
+        <div class="row g-4 mb-4">
+            <!-- Operating Exp vs Taxes Bar Chart -->
+            <div class="col-12 col-lg-5">
+                <div class="stat-card h-100">
+                    <div class="panel-title">Operating Exp vs Taxes</div>
+                    <div class="panel-sub">Period comparison (@ActiveBranch)</div>
+                    <svg viewBox="0 0 340 250" class="w-100 mt-2" style="max-height: 220px;" role="img" aria-label="Operating Expenses vs Taxes">
+                        <defs>
+                            <linearGradient id="opexBarGrad" x1="0" y1="1" x2="0" y2="0">
+                                <stop offset="0%" stop-color="#5C3A1E" />
+                                <stop offset="100%" stop-color="#D49B6A" />
+                            </linearGradient>
+                            <linearGradient id="taxBarGrad" x1="0" y1="1" x2="0" y2="0">
+                                <stop offset="0%" stop-color="#4A6356" />
+                                <stop offset="100%" stop-color="#B8CEC1" />
+                            </linearGradient>
+                        </defs>
+                        @for (int i = 0; i < trendBuckets.Count; i++)
+                        {
+                            var m = trendBuckets[i];
+                            var slot = 310.0 / Math.Max(trendBuckets.Count, 1);
+                            var bw = Math.Min(18.0, slot * 0.36);
+                            var x = 20 + i * slot + (slot - (bw * 2 + 2)) / 2;
+                            var opexH = OpExTaxMax > 0 ? Math.Min((double)m.Expenses / OpExTaxMax * 165, 165) : 0;
+                            var taxH = OpExTaxMax > 0 ? Math.Min((double)m.Tax / OpExTaxMax * 165, 165) : 0;
+                            <g>
+                                @if (opexH > 0)
+                                {
+                                    <rect x="@F(x)" y="@F(200 - opexH)" width="@F(bw)" height="@F(opexH)" fill="url(#opexBarGrad)" rx="4" />
+                                }
+                                @if (taxH > 0)
+                                {
+                                    <rect x="@F(x + bw + 2)" y="@F(200 - taxH)" width="@F(bw)" height="@F(taxH)" fill="url(#taxBarGrad)" rx="4" />
+                                }
+                                <text x="@F(20 + i * slot + slot / 2)" y="222" text-anchor="middle" font-size="10" fill="#64748B" font-weight="600">@m.Label</text>
+                            </g>
+                        }
+                    </svg>
+                    <div class="d-flex justify-content-center gap-3 mt-2 small fw-semibold">
+                        <span style="color:#5C3A1E;"><span class="legend-dot" style="background:#5C3A1E"></span> OpEx</span>
+                        <span style="color:#475569;"><span class="legend-dot" style="background:#8BA896"></span> Tax</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Profit Margin Analysis -->
+            <div class="col-12 col-lg-7">
+                <div class="stat-card h-100">
+                    <div class="panel-title">Profit Margin Analysis</div>
+                    <div class="panel-sub">Gross Margin vs Net Margin (%)</div>
+                    <svg viewBox="0 0 500 250" class="w-100 mt-3" style="max-height: 220px;" role="img" aria-label="Profit Margin Analysis">
+                        <defs>
+                            <linearGradient id="grossMarginGrad" x1="0" y1="1" x2="0" y2="0">
+                                <stop offset="0%" stop-color="#4E8D2A" />
+                                <stop offset="100%" stop-color="#A8E063" />
+                            </linearGradient>
+                            <linearGradient id="netMarginGrad" x1="0" y1="1" x2="0" y2="0">
+                                <stop offset="0%" stop-color="#0A2B1D" />
+                                <stop offset="100%" stop-color="#56AB2F" />
+                            </linearGradient>
+                        </defs>
+                        @for (int i = 0; i <= 4; i++)
+                        {
+                            var y = 20 + i * 45;
+                            <g>
+                                <line x1="35" x2="485" y1="@y" y2="@y" stroke="#E2ECE6" stroke-dasharray="4 4" />
+                                <text x="27" y="@(y + 4)" text-anchor="end" font-size="10" fill="#64748B">@((100 - i * 25))%</text>
+                            </g>
+                        }
+                        @for (int i = 0; i < trendBuckets.Count; i++)
+                        {
+                            var m = trendBuckets[i];
+                            var slot = 445.0 / Math.Max(trendBuckets.Count, 1);
+                            var bw = Math.Min(24.0, slot * 0.36);
+                            var x = 40 + i * slot + (slot - (bw * 2 + 4)) / 2;
+                            var grossMarginPct = Math.Max(0, Math.Min(100, m.GrossMargin));
+                            var netMarginPct = Math.Max(0, Math.Min(100, m.Margin));
+                            var grossMarginH = grossMarginPct / 100.0 * 180;
+                            var netMarginH = netMarginPct / 100.0 * 180;
+                            <g>
+                                @if (grossMarginH > 0)
+                                {
+                                    <rect x="@F(x)" y="@F(200 - grossMarginH)" width="@F(bw)" height="@F(grossMarginH)" fill="url(#grossMarginGrad)" rx="4" />
+                                }
+                                @if (netMarginH > 0)
+                                {
+                                    <rect x="@F(x + bw + 4)" y="@F(200 - netMarginH)" width="@F(bw)" height="@F(netMarginH)" fill="url(#netMarginGrad)" rx="4" />
+                                }
+                                <text x="@F(40 + i * slot + slot / 2)" y="222" text-anchor="middle" font-size="10" fill="#64748B" font-weight="600">@m.Label</text>
+                            </g>
+                        }
+                    </svg>
+                    <div class="d-flex justify-content-center gap-4 mt-2 small fw-semibold">
+                        <span style="color:#4E8D2A;"><span class="legend-dot" style="background:#78BE3F"></span> Gross Margin</span>
+                        <span style="color:#1B5E34;"><span class="legend-dot" style="background:#1B5E34"></span> Net Margin</span>
+                    </div>
+                </div>
+            </div>
         </div>
-        <div class="table-wrap">
-            <table class="table data-table align-middle mb-0">
-                <thead>
-                    <tr><th>Sale no.</th><th>Date</th><th>Customer</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th></tr>
-                </thead>
-                <tbody>
-                    @foreach (var r in Receivables)
-                    {
+
+        <!-- MONTHLY FINANCIAL SUMMARY TABLE -->
+        <div class="panel mb-4">
+            <div class="panel-head">
+                <div class="panel-title">Monthly financial summary</div>
+                <div class="panel-sub mb-0">Revenue, collections, cost and margin (@ActiveBranch · @PeriodLabel)</div>
+            </div>
+            <div class="table-wrap">
+                <table class="table data-table align-middle mb-0">
+                    <thead>
                         <tr>
-                            <td class="text-nowrap">@r.No</td>
-                            <td class="text-nowrap">@r.Date.ToString("MMM d, yyyy", Inv)</td>
-                            <td class="col-name">@r.Customer</td>
-                            <td class="text-nowrap">@Peso(r.Total)</td>
-                            <td class="text-nowrap">@Peso(r.Paid)</td>
-                            <td class="text-nowrap neg fw-medium">@Peso(r.Balance)</td>
-                            <td><span class="pill @(r.Paid > 0 ? "pill-yellow" : "pill-red")">@(r.Paid > 0 ? "Partial" : "Unpaid")</span></td>
+                            <th>Period</th>
+                            <th>Revenue</th>
+                            <th>Collections</th>
+                            <th>Expenses</th>
+                            <th>Estimated profit</th>
+                            <th>Margin</th>
                         </tr>
-                    }
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in trendBuckets)
+                        {
+                            <tr>
+                                <td class="fw-medium">@m.Label</td>
+                                <td class="text-nowrap">@Peso(m.Revenue)</td>
+                                <td class="text-nowrap">@Peso(m.Collections)</td>
+                                <td class="text-nowrap">@Peso(m.Expenses)</td>
+                                <td class="text-nowrap fw-semibold @(m.NetProfit < 0 ? "neg" : m.NetProfit > 0 ? "pos" : "")">@PesoSigned(m.NetProfit)</td>
+                                <td class="@(m.Margin < 0 ? "neg fw-semibold" : "")">@m.Margin%</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         </div>
-    </div>
+    }
+
+    <!-- ======================= PROFIT ESTIMATION TAB ======================= -->
+    @if (activeTab == "profit")
+    {
+        <div class="row g-3">
+            <div class="col-12 col-lg-6">
+                <div class="panel h-100">
+                    <div class="panel-head">
+                        <div class="panel-title">Top customers by sales value</div>
+                        <div class="panel-sub mb-0">Contribution to revenue (@ActiveBranch · @PeriodLabel)</div>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table data-table align-middle mb-0">
+                            <thead><tr><th>Customer</th><th>Sales value</th><th>Share</th></tr></thead>
+                            <tbody>
+                                @foreach (var c in customers)
+                                {
+                                    <tr>
+                                        <td class="col-name fw-medium">@c.Name</td>
+                                        <td class="text-nowrap">@Peso(c.Value)</td>
+                                        <td>@Share(c.Value, CustomerTotal)%</td>
+                                    </tr>
+                                }
+                                @if (customers.Count == 0)
+                                {
+                                    <tr><td colspan="3" class="text-center text-muted py-4">No customer sales for this filter.</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-6">
+                <div class="panel h-100">
+                    <div class="panel-head">
+                        <div class="panel-title">Cost by category</div>
+                        <div class="panel-sub mb-0">Operating cost allocation (@ActiveBranch · @PeriodLabel)</div>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table data-table align-middle mb-0">
+                            <thead><tr><th>Category</th><th>Amount</th><th>Share</th></tr></thead>
+                            <tbody>
+                                @foreach (var c in costs)
+                                {
+                                    <tr>
+                                        <td class="col-name fw-medium">@c.Name</td>
+                                        <td class="text-nowrap">@Peso(c.Value)</td>
+                                        <td>@Share(c.Value, CostTotal)%</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- ======================= COLLECTIONS REPORT TAB ======================= -->
+    @if (activeTab == "collections")
+    {
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-lg-4">
+                <div class="card-box h-100">
+                    <div class="panel-title">Collections by method</div>
+                    <div class="panel-sub">Cash, GCash, bank and check (@ActiveBranch · @PeriodLabel)</div>
+                    <div class="d-flex justify-content-center my-3">
+                        <svg viewBox="0 0 200 200" width="220" height="220" role="img" aria-label="Collections by method">
+                            @if (methods.Sum(x => x.Value) > 0)
+                            {
+                                double offset = 0;
+                                @foreach (var m in methods.Where(x => x.Value > 0))
+                                {
+                                    var len = (double)(m.Value / MethodTotal) * Circ;
+                                    var dash = Math.Max(len - 2, 0.5);
+                                    <circle cx="100" cy="100" r="@Radius" fill="none" stroke="@m.Color" stroke-width="28"
+                                            stroke-dasharray="@F(dash) @F(Circ - dash)"
+                                            stroke-dashoffset="@F(-offset)"
+                                            transform="rotate(-90 100 100)" />
+                                    offset += len;
+                                }
+                            }
+                            else
+                            {
+                                <circle cx="100" cy="100" r="@Radius" fill="none" stroke="#E2ECE6" stroke-width="28" />
+                            }
+                        </svg>
+                    </div>
+                    <div class="d-flex flex-column gap-2 small fw-semibold mt-3 px-1">
+                        @foreach (var m in methods.OrderBy(x => x.Order))
+                        {
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span><span class="legend-dot" style="background:@m.Color"></span>@m.Name</span>
+                                <span class="text-muted">@Peso(m.Value)</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-8">
+                <div class="panel h-100">
+                    <div class="panel-head">
+                        <div class="panel-title">Sales and collection report</div>
+                        <div class="panel-sub mb-0">Recorded by cashier / order (@ActiveBranch · @PeriodLabel)</div>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table data-table align-middle mb-0">
+                            <thead><tr><th>Cashier</th><th>Collected</th><th>Payments</th></tr></thead>
+                            <tbody>
+                                @foreach (var c in cashiers)
+                                {
+                                    <tr>
+                                        <td class="fw-medium">@c.Name</td>
+                                        <td class="text-nowrap">@Peso(c.Collected)</td>
+                                        <td>@c.Payments</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">Outstanding receivables</div>
+                <div class="panel-sub mb-0">Balances still to be collected, largest first (@ActiveBranch · @PeriodLabel)</div>
+            </div>
+            <div class="table-wrap">
+                <table class="table data-table align-middle mb-0">
+                    <thead>
+                        <tr><th>Sale no.</th><th>Date</th><th>Customer</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in Receivables)
+                        {
+                            <tr>
+                                <td class="text-nowrap fw-semibold" style="color:#1B5E34;">@r.No</td>
+                                <td class="text-nowrap">@r.Date.ToString("MMM d, yyyy", Inv)</td>
+                                <td class="col-name">@r.Customer</td>
+                                <td class="text-nowrap">@Peso(r.Total)</td>
+                                <td class="text-nowrap">@Peso(r.Paid)</td>
+                                <td class="text-nowrap neg fw-semibold">@Peso(r.Balance)</td>
+                                <td><span class="pill @(r.Paid > 0 ? "pill-earth" : "pill-forest")">@(r.Paid > 0 ? "Partial" : "Unpaid")</span></td>
+                            </tr>
+                        }
+                        @if (Receivables.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-center text-muted py-4">No receivables for this filter.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
 }
 
-@if (showToast)
+@if (!string.IsNullOrEmpty(toast))
 {
-    <div class="toast-note" style="position: fixed; bottom: 2rem; right: 2rem; z-index: 1050; background: #1B5E34; color: white; padding: 1rem 1.5rem; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); display: flex; align-items: center; gap: 10px;">
-        <i class="bi bi-check-circle-fill fs-5"></i> <span class="fw-semibold">Financial Statement generated successfully!</span>
-    </div>
+    <div class="toast-note"><i class="bi bi-check-circle-fill"></i> @toast</div>
 }
 
 @code {
-    // --- MODELS ---
-    record Slice(string Label, double Amount, string Color);
-    record MonthlyData(string Month, double OpEx, double Tax);
-    record MonthRow(int Year, int Month, decimal Revenue, decimal Collections, decimal Expenses)
+    // ---------- MODELS ----------
+    record BucketRow(string Label, decimal Revenue, decimal GrossRevenue, decimal Collections, decimal Expenses, decimal Cogs, decimal Tax, decimal HarvestKg)
     {
-        public string Label => new DateTime(Year, Month, 1).ToString("MMM", CultureInfo.InvariantCulture);
-        public decimal Profit => Revenue - Expenses;
-        public int Margin => Revenue <= 0 ? 0 : (int)Math.Round(Profit * 100 / Revenue, MidpointRounding.AwayFromZero);
+        public decimal GrossProfit => GrossRevenue - Cogs;
+        public decimal NetProfit => Revenue - Cogs - Expenses;
+        public int Margin => Revenue <= 0 ? 0 : (int)Math.Round(NetProfit * 100m / Revenue, MidpointRounding.AwayFromZero);
+        public int GrossMargin => GrossRevenue <= 0 ? 0 : (int)Math.Round(GrossProfit * 100m / GrossRevenue, MidpointRounding.AwayFromZero);
     }
+
+    record Slice(string Label, double Amount, string Color);
     record NamedAmt(string Name, decimal Value);
     record MethodAmt(string Name, decimal Value, string Color, int Order);
     record CashierRow(string Name, decimal Collected, int Payments);
     record RecvRow(string No, DateTime Date, string Customer, decimal Total, decimal Paid)
     {
-        public decimal Balance => Total - Paid;
+        public decimal Balance => Math.Max(0m, Total - Paid);
     }
 
-    // --- STATE ---
-    private DateTime startDate = DateTime.Today.AddDays(-30);
-    private DateTime endDate = DateTime.Today;
-    private bool showToast = false;
-    private string activeTab = "revenue";
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     const double Radius = 70;
     static readonly double Circ = 2 * Math.PI * Radius;
-    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    // --- DATA PARA SA CHARTS (Finance) ---
-    List<Slice> ExpenseSlices => new() {
-        new("COGS", 150000, "#DC2626"),
-        new("Operating Exp", 94652, "#F59E0B"),
-        new("Taxes", 58248, "#EF4444"),
-        new("Net Income", 182500, "#1B5E34")
-    };
-    double TotalExpense => ExpenseSlices.Sum(e => e.Amount);
-
-    List<MonthlyData> MonthlyTrend => new() {
-        new("Jan", 25000, 8000),
-        new("Feb", 28000, 9500),
-        new("Mar", 22000, 7500),
-        new("Apr", 35000, 12000),
-        new("May", 40000, 15000),
-        new("Jun", 32000, 10000)
-    };
-
-    // --- DATA PARA SA TABLES ---
-    readonly List<MonthRow> months = new()
+    static readonly (string Key, string Label)[] CostCategoryDefs =
     {
-        new(2026, 6,  8800,  8800,  3300),
-        new(2026, 7,  14000, 11300, 3200),
-        new(2026, 8,  22920, 16920, 4200),
-        new(2026, 9,  25140, 9680,  6500),
-        new(2026, 10, 52420, 45420, 79510),
-        new(2026, 11, 0,     0,     0),
+        ("labor", "Labor"),
+        ("supplies", "Supplies"),
+        ("fuel", "Fuel"),
+        ("utilities", "Utilities"),
+        ("transport", "Transport"),
+        ("equipment", "Equipment"),
+        ("maintenance", "Maintenance"),
+        ("other", "Other"),
     };
 
-    readonly List<NamedAmt> customers = new()
+    static readonly string[] DirectCostCategories =
     {
-        new("Bayanihan Trading", 32800),
-        new("Rural Bank Cooperative Store", 28860),
-        new("Municipal Market Vendors", 20260),
-        new("Barangay Nutrition Program", 18500),
-        new("Verdant Fresh Retail", 15580),
-        new("Walk-in customers", 7280),
+        "labor", "supplies", "seeds", "equipment", "maintenance", "fuel"
     };
 
-    readonly List<NamedAmt> costs = new()
+    // ---------- SCOPE & FILTERS ----------
+    long currentBusinessId;
+    long? assignedBranchId;
+    bool canSelectBranch;
+    string selectedBranchIdStr = "all";
+    string reportBranchIdStr = "all";
+    string selectedPeriod = "all";
+    bool isLoading = true;
+
+    string BusinessName = "AgriNexus";
+    string BusinessLogoUrl = "";
+    string ActiveBranch = "All Branches";
+
+    long? effectiveBranchFilter => canSelectBranch
+        ? (long.TryParse(selectedBranchIdStr, out var bid) && bid > 0 ? bid : null)
+        : assignedBranchId;
+
+    string GeneratorBranchLabel
     {
-        new("Labor", 21360), new("Supplies", 44300), new("Fuel", 11700), new("Utilities", 7000),
-        new("Transport", 2800), new("Equipment", 1250), new("Maintenance", 6500), new("Other", 1800),
-    };
+        get
+        {
+            if (!canSelectBranch && assignedBranchId.HasValue)
+                return branchNames.GetValueOrDefault(assignedBranchId.Value, "Assigned Branch");
+            if (long.TryParse(reportBranchIdStr, out var bid) && bid > 0)
+                return branchNames.GetValueOrDefault(bid, "Selected Branch");
+            return "All Branches";
+        }
+    }
 
-    readonly List<MethodAmt> methods = new()
+    // ---------- GENERATOR STATE ----------
+    string activeTab = "revenue";
+    bool showGen;
+    bool generating;
+    string toast = "";
+    string genError = "";
+    DateTime startDate = DateTime.Today.AddDays(-30);
+    DateTime endDate = DateTime.Today;
+    string reportType = "Profit & Loss Summary";
+
+    // ---------- DATA ----------
+    List<Branch> businessBranches = new();
+    readonly Dictionary<long, string> branchNames = new();
+
+    List<SalesOrder> rawOrders = new();
+    List<Expense> rawExpenses = new();
+    List<HarvestRecord> rawHarvests = new();
+    List<CropCycle> rawCropCycles = new();
+    List<Plot> rawPlots = new();
+    Dictionary<int, long> farmToBranch = new();
+    Dictionary<int, decimal> saleItemTotals = new();
+    List<(string Name, decimal Qty, decimal UnitPrice, decimal TotalValue, long? BranchId)> inventorySnapshot = new();
+
+    List<BucketRow> trendBuckets = new();
+    List<NamedAmt> customers = new();
+    List<NamedAmt> costs = new();
+    List<MethodAmt> methods = new();
+    List<CashierRow> cashiers = new();
+    List<RecvRow> receivables = new();
+
+    int expenseEntriesCount;
+    decimal periodGrossRevenue;
+    decimal periodRevenue;
+    decimal periodExpenses;
+    decimal periodCollections;
+    decimal periodTax;
+    decimal periodProductionCost;
+    decimal salableStockValue;
+    int salableStockItemsCount;
+    decimal salableStockQtyTotal;
+
+    string PeriodLabel => selectedPeriod switch
     {
-        new("Cash", 38100, "#206A3B", 1),
-        new("Gcash", 30000, "#92D050", 3),
-        new("Bank", 24020, "#62A834", 2),
+        "today" => "Today",
+        "week" => "This Week",
+        "month" => "This Month",
+        "year" => "This Year",
+        _ => "All Time"
     };
 
-    readonly List<CashierRow> cashiers = new()
+    string TrendSubtitle => selectedPeriod switch
     {
-        new("Noel Bautista", 9400, 2),
-        new("Paolo Gutierrez", 47980, 7),
-        new("Jhoanna Reyes", 34740, 5),
+        "today" => "Hourly inflow vs outflow (Today)",
+        "week" => "Daily inflow vs outflow (This Week)",
+        "year" => "Monthly inflow vs outflow (This Year)",
+        _ => "Last 6 months inflow vs outflow"
     };
 
-    readonly List<RecvRow> receivables = new()
+    protected override async Task OnInitializedAsync()
     {
-        new("SO-0006", new(2026, 9, 2),  "Bayanihan Trading",            12900, 5000),
-        new("SO-0008", new(2026, 9, 27), "Municipal Market Vendors",      7560, 0),
-        new("SO-0010", new(2026, 10, 12), "Rural Bank Cooperative Store", 13860, 6860),
-        new("SO-0004", new(2026, 8, 5),  "Rural Bank Cooperative Store", 15000, 9000),
-        new("SO-0003", new(2026, 7, 19), "Verdant Fresh Retail",          5700, 3000),
-    };
+        try
+        {
+            await ResolveScopeAsync();
+            UpdateActiveBranchLabel();
+            await LoadRawDataAsync();
+            ApplyFiltersAndCompute();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
 
-    // --- COMPUTED ---
+    private async Task ResolveScopeAsync()
+    {
+        User? currentUser = null;
+
+        if (Auth.CurrentUserId > 0)
+        {
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UserId == Auth.CurrentUserId);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserEmail))
+        {
+            var cleanEmail = Auth.CurrentUserEmail.Trim().ToLower();
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+        {
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => (u.FName + " " + u.LName) == Auth.CurrentUserName
+                                       || u.FName == Auth.CurrentUserName);
+        }
+
+        if (currentUser?.BusinessId != null)
+        {
+            currentBusinessId = currentUser.BusinessId.Value;
+            assignedBranchId = currentUser.BranchId;
+        }
+        else
+        {
+            var firstBiz = await DbContext.Businesses
+                .AsNoTracking()
+                .Where(b => !b.IsArchived)
+                .FirstOrDefaultAsync();
+            if (firstBiz != null) currentBusinessId = firstBiz.BusinessId;
+        }
+
+        var biz = await DbContext.Businesses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.BusinessId == currentBusinessId);
+
+        if (biz != null)
+        {
+            if (!string.IsNullOrWhiteSpace(biz.BusinessName))
+                BusinessName = biz.BusinessName.Trim();
+            BusinessLogoUrl = GetStringProp(biz.GetType(), biz, "LogoUrl", "LogoPath", "Logo", "ProfileImage") ?? "";
+        }
+
+        var roleText = (currentUser?.Role ?? "").Trim().ToLowerInvariant();
+        var isTenantOwnerOrAdmin = string.IsNullOrEmpty(roleText)
+            || roleText.Contains("tenant")
+            || roleText.Contains("owner")
+            || roleText.Contains("admin")
+            || roleText.Contains("superadmin")
+            || roleText.Contains("director")
+            || roleText.Contains("finance");
+
+        canSelectBranch = isTenantOwnerOrAdmin || !assignedBranchId.HasValue;
+        if (!canSelectBranch && assignedBranchId.HasValue)
+        {
+            selectedBranchIdStr = assignedBranchId.Value.ToString();
+            reportBranchIdStr = assignedBranchId.Value.ToString();
+        }
+
+        businessBranches = await DbContext.Branches
+            .AsNoTracking()
+            .Where(b => b.BusinessId == currentBusinessId)
+            .OrderBy(b => b.BranchName)
+            .ToListAsync();
+
+        branchNames.Clear();
+        foreach (var b in businessBranches)
+        {
+            branchNames[b.BranchId] = b.BranchName;
+        }
+    }
+
+    private void UpdateActiveBranchLabel()
+    {
+        if (!canSelectBranch && assignedBranchId.HasValue)
+        {
+            ActiveBranch = branchNames.TryGetValue(assignedBranchId.Value, out var bName)
+                ? bName
+                : "Assigned Branch";
+            return;
+        }
+
+        if (effectiveBranchFilter.HasValue)
+        {
+            ActiveBranch = branchNames.TryGetValue(effectiveBranchFilter.Value, out var bName)
+                ? bName
+                : "Selected Branch";
+            return;
+        }
+
+        ActiveBranch = businessBranches.Count == 1
+            ? businessBranches[0].BranchName
+            : "All Branches (Overall)";
+    }
+
+    bool MatchesScope(long branchId, long? overrideBranchId = null)
+    {
+        if (!canSelectBranch && assignedBranchId.HasValue)
+            return branchId == assignedBranchId.Value;
+
+        if (overrideBranchId.HasValue)
+            return branchId == overrideBranchId.Value;
+
+        if (effectiveBranchFilter.HasValue)
+            return branchId == effectiveBranchFilter.Value;
+
+        return true;
+    }
+
+    bool IsInSelectedPeriod(DateTime date)
+    {
+        if (selectedPeriod == "all") return true;
+        var d = date.Date;
+        var today = DateTime.Today;
+
+        return selectedPeriod switch
+        {
+            "today" => d == today,
+            "week" => GetWeekStart(d) == GetWeekStart(today),
+            "year" => d.Year == today.Year,
+            _ => d.Year == today.Year && d.Month == today.Month,
+        };
+    }
+
+    static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Monday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
+
+    private async Task LoadRawDataAsync()
+    {
+        var branchIds = businessBranches.Select(b => b.BranchId).ToList();
+
+        var farms = await DbContext.Farms
+            .AsNoTracking()
+            .Where(f => branchIds.Contains(f.BranchId))
+            .ToListAsync();
+
+        var farmIds = farms.Select(f => f.FarmId).ToList();
+        farmToBranch = farms.ToDictionary(f => f.FarmId, f => f.BranchId);
+
+        rawPlots = await DbContext.Plots
+            .AsNoTracking()
+            .Where(p => farmIds.Contains(p.FarmId))
+            .ToListAsync();
+
+        saleItemTotals = await DbContext.SalesItems
+            .AsNoTracking()
+            .GroupBy(si => si.SaleId)
+            .Select(g => new { SaleId = g.Key, Total = g.Sum(x => x.Subtotal) })
+            .ToDictionaryAsync(x => x.SaleId, x => x.Total);
+
+        rawOrders = await DbContext.SalesOrders
+            .AsNoTracking()
+            .Where(s => branchIds.Contains(s.BranchId) || s.BranchId == 0)
+            .ToListAsync();
+
+        rawExpenses = await DbContext.Expenses
+            .AsNoTracking()
+            .Where(e => e.BusinessId == currentBusinessId && !e.IsArchived)
+            .ToListAsync();
+
+        rawHarvests = await DbContext.HarvestRecords
+            .AsNoTracking()
+            .Where(h => h.BusinessId == currentBusinessId)
+            .ToListAsync();
+
+        rawCropCycles = await DbContext.CropCycles
+            .AsNoTracking()
+            .Where(c => !c.IsArchived)
+            .ToListAsync();
+
+        inventorySnapshot.Clear();
+        var dbInvItems = await DbContext.InventoryItems
+            .AsNoTracking()
+            .Where(i => i.BusinessId == currentBusinessId && !i.IsArchived && i.QuantityOnHand > 0)
+            .ToListAsync();
+
+        foreach (var item in dbInvItems)
+        {
+            var unitPrice = item.SellingPrice > 0m ? item.SellingPrice : item.UnitCost;
+            var totalVal = Math.Round(item.QuantityOnHand * unitPrice, 2, MidpointRounding.AwayFromZero);
+            inventorySnapshot.Add((item.ItemName, item.QuantityOnHand, unitPrice, totalVal, item.BranchId));
+        }
+    }
+
+    void ApplyFiltersAndCompute()
+    {
+        var defaultBranchId = businessBranches.FirstOrDefault()?.BranchId ?? 0L;
+
+        var scopedOrders = rawOrders
+            .Where(s => MatchesScope(s.BranchId == 0 ? defaultBranchId : s.BranchId))
+            .ToList();
+
+        var scopedExpenses = rawExpenses
+            .Where(e => MatchesScope(e.BranchId == 0 ? defaultBranchId : e.BranchId))
+            .ToList();
+
+        var periodOrders = scopedOrders.Where(s => IsInSelectedPeriod(s.SaleDate)).ToList();
+        var periodExpList = scopedExpenses.Where(e => IsInSelectedPeriod(e.ExpenseDate)).ToList();
+
+        var plotById = rawPlots.ToDictionary(p => p.PlotId, p => p);
+        var scopedHarvests = rawHarvests.Where(h =>
+        {
+            var hBranchId = GetLongProp(h.GetType(), h, "BranchId");
+            if (hBranchId.HasValue && hBranchId.Value > 0) return MatchesScope(hBranchId.Value);
+            var hPlotId = (int)(GetLongProp(h.GetType(), h, "PlotId") ?? 0);
+            if (hPlotId > 0 && plotById.TryGetValue(hPlotId, out var p) && farmToBranch.TryGetValue(p.FarmId, out var fb))
+                return MatchesScope(fb);
+            return MatchesScope(defaultBranchId);
+        }).ToList();
+
+        var periodHarvList = scopedHarvests.Where(h => IsInSelectedPeriod(h.HarvestDate)).ToList();
+
+        expenseEntriesCount = periodExpList.Count;
+        periodGrossRevenue = periodOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+        periodRevenue = periodOrders.Sum(OrderTotal);
+        periodExpenses = periodExpList.Sum(e => e.Amount);
+        periodCollections = periodOrders.Sum(s => s.AmountPaid);
+        periodTax = periodOrders.Sum(OrderTax);
+
+        var harvCost = periodHarvList.Sum(h => h.QuantityKg * h.UnitValue);
+        periodProductionCost = harvCost > 0
+            ? harvCost
+            : periodExpList.Where(e => DirectCostCategories.Contains((e.Category ?? "").Trim().ToLowerInvariant())).Sum(e => e.Amount);
+
+        var scopedInv = inventorySnapshot.Where(x => !x.BranchId.HasValue || MatchesScope(x.BranchId.Value)).ToList();
+        if (scopedInv.Count > 0)
+        {
+            salableStockItemsCount = scopedInv.Count;
+            salableStockQtyTotal = scopedInv.Sum(x => x.Qty);
+            salableStockValue = scopedInv.Sum(x => x.TotalValue);
+        }
+        else
+        {
+            var approvedHarv = periodHarvList.Where(h => string.Equals(h.Status, "Approved", StringComparison.OrdinalIgnoreCase)).ToList();
+            salableStockItemsCount = approvedHarv.Count;
+            salableStockQtyTotal = approvedHarv.Sum(h => h.QuantityKg);
+            salableStockValue = approvedHarv.Sum(h => h.QuantityKg * (h.SellingPrice > 0 ? h.SellingPrice : h.UnitValue));
+        }
+
+        BuildTrendBuckets(scopedOrders, scopedExpenses, scopedHarvests);
+
+        var expByCat = periodExpList
+            .GroupBy(e => (e.Category ?? "other").Trim().ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+
+        costs = CostCategoryDefs
+            .Select(c => new NamedAmt(c.Label, expByCat.GetValueOrDefault(c.Key, 0m)))
+            .ToList();
+
+        customers = periodOrders
+            .GroupBy(s => $"Customer #{s.CustomerId}")
+            .Select(g => new NamedAmt(g.Key, g.Sum(OrderTotal)))
+            .OrderByDescending(x => x.Value)
+            .Take(6)
+            .ToList();
+
+        string GetPayMethod(SalesOrder order) =>
+            (GetStringProp(order.GetType(), order, "PaymentMethod", "PaymentMode", "Method", "PayMethod") ?? "")
+            .Trim()
+            .ToLowerInvariant();
+
+        decimal EffectivePaid(SalesOrder order)
+        {
+            if (order.AmountPaid > 0) return order.AmountPaid;
+            var statusText = (GetStringProp(order.GetType(), order, "Status", "PaymentStatus") ?? "")
+                .Trim()
+                .ToLowerInvariant();
+            if (statusText == "paid") return OrderTotal(order);
+            return 0m;
+        }
+
+        var cashSum = periodOrders.Where(s => GetPayMethod(s).Contains("cash")).Sum(EffectivePaid);
+        var gcashSum = periodOrders.Where(s => GetPayMethod(s).Contains("gcash")).Sum(EffectivePaid);
+        var bankSum = periodOrders.Where(s =>
+        {
+            var pm = GetPayMethod(s);
+            return pm.Contains("bank") || pm.Contains("transfer") || pm.Contains("card") || pm.Contains("check");
+        }).Sum(EffectivePaid);
+        var unrecordedSum = periodOrders.Where(s =>
+        {
+            var pm = GetPayMethod(s);
+            return !pm.Contains("cash") && !pm.Contains("gcash") && !pm.Contains("bank") && !pm.Contains("transfer") && !pm.Contains("card") && !pm.Contains("check");
+        }).Sum(EffectivePaid);
+
+        methods = new()
+        {
+            new("Cash", cashSum, "#1B5E34", 1),
+            new("GCash", gcashSum, "#78BE3F", 3),
+            new("Bank", bankSum, "#5C3A1E", 2),
+            new("Unspecified", unrecordedSum, "#8BA896", 4),
+        };
+
+        cashiers = periodOrders
+            .GroupBy(s =>
+            {
+                var cName = GetStringProp(s.GetType(), s, "CashierName", "CreatedByName", "ProcessedBy");
+                return string.IsNullOrWhiteSpace(cName) ? $"Branch #{(s.BranchId == 0 ? defaultBranchId : s.BranchId)} Cashier" : cName;
+            })
+            .Select(g => new CashierRow(g.Key, g.Sum(x => x.AmountPaid), g.Count(x => x.AmountPaid > 0)))
+            .OrderByDescending(x => x.Collected)
+            .ToList();
+
+        receivables = periodOrders
+            .Where(s => OrderBalance(s) > 0m)
+            .Select(s => new RecvRow(
+                string.IsNullOrWhiteSpace(s.ReferenceNumber) ? $"SO-{s.SaleId:D4}" : s.ReferenceNumber,
+                s.SaleDate,
+                $"Customer #{s.CustomerId}",
+                OrderTotal(s),
+                s.AmountPaid
+            ))
+            .OrderByDescending(r => r.Balance)
+            .ToList();
+    }
+
+    void BuildTrendBuckets(List<SalesOrder> scopedOrders, List<Expense> scopedExpenses, List<HarvestRecord> scopedHarvests)
+    {
+        var today = DateTime.Today;
+
+        decimal ComputeBucketCogs(IEnumerable<Expense> bucketExp, IEnumerable<HarvestRecord> bucketHarv)
+        {
+            var harvSum = bucketHarv.Sum(h => h.QuantityKg * h.UnitValue);
+            if (harvSum > 0) return harvSum;
+            return bucketExp.Where(e => DirectCostCategories.Contains((e.Category ?? "").Trim().ToLowerInvariant())).Sum(e => e.Amount);
+        }
+
+        if (selectedPeriod == "today")
+        {
+            var blocks = new[]
+            {
+                ("12AM", 0, 3), ("3AM", 3, 6), ("6AM", 6, 9), ("9AM", 9, 12),
+                ("12PM", 12, 15), ("3PM", 15, 18), ("6PM", 18, 21), ("9PM", 21, 24)
+            };
+            trendBuckets = blocks.Select(b =>
+            {
+                var sliceOrders = scopedOrders.Where(s => s.SaleDate.Date == today && s.SaleDate.Hour >= b.Item2 && s.SaleDate.Hour < b.Item3).ToList();
+                var sliceExp = scopedExpenses.Where(e => e.ExpenseDate.Date == today && e.ExpenseDate.Hour >= b.Item2 && e.ExpenseDate.Hour < b.Item3).ToList();
+                var sliceHarv = scopedHarvests.Where(h => h.HarvestDate.Date == today && h.HarvestDate.Hour >= b.Item2 && h.HarvestDate.Hour < b.Item3).ToList();
+
+                var rev = sliceOrders.Sum(OrderTotal);
+                var gross = sliceOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+                var tax = sliceOrders.Sum(OrderTax);
+                var col = sliceOrders.Sum(s => s.AmountPaid);
+                var exp = sliceExp.Sum(e => e.Amount);
+                var cogs = ComputeBucketCogs(sliceExp, sliceHarv);
+                var kg = sliceHarv.Sum(h => h.QuantityKg);
+                return new BucketRow(b.Item1, rev, gross, col, exp, cogs, tax, kg);
+            }).ToList();
+            return;
+        }
+
+        if (selectedPeriod == "week")
+        {
+            var weekStart = GetWeekStart(today);
+            trendBuckets = Enumerable.Range(0, 7).Select(offset =>
+            {
+                var d = weekStart.AddDays(offset);
+                var sliceOrders = scopedOrders.Where(s => s.SaleDate.Date == d).ToList();
+                var sliceExp = scopedExpenses.Where(e => e.ExpenseDate.Date == d).ToList();
+                var sliceHarv = scopedHarvests.Where(h => h.HarvestDate.Date == d).ToList();
+
+                var rev = sliceOrders.Sum(OrderTotal);
+                var gross = sliceOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+                var tax = sliceOrders.Sum(OrderTax);
+                var col = sliceOrders.Sum(s => s.AmountPaid);
+                var exp = sliceExp.Sum(e => e.Amount);
+                var cogs = ComputeBucketCogs(sliceExp, sliceHarv);
+                var kg = sliceHarv.Sum(h => h.QuantityKg);
+                return new BucketRow(d.ToString("ddd", Inv), rev, gross, col, exp, cogs, tax, kg);
+            }).ToList();
+            return;
+        }
+
+        if (selectedPeriod == "year")
+        {
+            trendBuckets = Enumerable.Range(1, 12).Select(m =>
+            {
+                var sliceOrders = scopedOrders.Where(s => s.SaleDate.Year == today.Year && s.SaleDate.Month == m).ToList();
+                var sliceExp = scopedExpenses.Where(e => e.ExpenseDate.Year == today.Year && e.ExpenseDate.Month == m).ToList();
+                var sliceHarv = scopedHarvests.Where(h => h.HarvestDate.Year == today.Year && h.HarvestDate.Month == m).ToList();
+
+                var rev = sliceOrders.Sum(OrderTotal);
+                var gross = sliceOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+                var tax = sliceOrders.Sum(OrderTax);
+                var col = sliceOrders.Sum(s => s.AmountPaid);
+                var exp = sliceExp.Sum(e => e.Amount);
+                var cogs = ComputeBucketCogs(sliceExp, sliceHarv);
+                var kg = sliceHarv.Sum(h => h.QuantityKg);
+                return new BucketRow(new DateTime(today.Year, m, 1).ToString("MMM", Inv), rev, gross, col, exp, cogs, tax, kg);
+            }).ToList();
+            return;
+        }
+
+        var months = Enumerable.Range(0, 6)
+            .Select(offset => today.AddMonths(-(5 - offset)))
+            .Select(d => new DateTime(d.Year, d.Month, 1))
+            .ToList();
+
+        trendBuckets = months.Select(m =>
+        {
+            var sliceOrders = scopedOrders.Where(s => s.SaleDate.Year == m.Year && s.SaleDate.Month == m.Month).ToList();
+            var sliceExp = scopedExpenses.Where(e => e.ExpenseDate.Year == m.Year && e.ExpenseDate.Month == m.Month).ToList();
+            var sliceHarv = scopedHarvests.Where(h => h.HarvestDate.Year == m.Year && h.HarvestDate.Month == m.Month).ToList();
+
+            var rev = sliceOrders.Sum(OrderTotal);
+            var gross = sliceOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+            var tax = sliceOrders.Sum(OrderTax);
+            var col = sliceOrders.Sum(s => s.AmountPaid);
+            var exp = sliceExp.Sum(e => e.Amount);
+            var cogs = ComputeBucketCogs(sliceExp, sliceHarv);
+            var kg = sliceHarv.Sum(h => h.QuantityKg);
+            return new BucketRow(m.ToString("MMM", Inv), rev, gross, col, exp, cogs, tax, kg);
+        }).ToList();
+    }
+
+    decimal OrderTotal(SalesOrder s)
+    {
+        if (s.NetAmount > 0) return s.NetAmount;
+        var computed = s.GrossAmount - s.DiscountAmount + s.TaxAmount;
+        if (computed > 0) return computed;
+        if (saleItemTotals.TryGetValue(s.SaleId, out var itemsSum) && itemsSum > 0) return itemsSum;
+        return s.AmountPaid;
+    }
+
+    decimal OrderTax(SalesOrder s)
+    {
+        if (s.TaxAmount > 0) return s.TaxAmount;
+        var t = OrderTotal(s);
+        return Math.Round(t - (t / 1.12m), 2, MidpointRounding.AwayFromZero);
+    }
+
+    decimal OrderBalance(SalesOrder s) => Math.Max(0m, OrderTotal(s) - s.AmountPaid);
+
+    static string? GetStringProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null)
+            {
+                var v = p.GetValue(obj)?.ToString();
+                if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            }
+        }
+        return null;
+    }
+
+    static long? GetLongProp(Type t, object obj, params string[] names)
+    {
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && long.TryParse(p.GetValue(obj)?.ToString(), out var v)) return v;
+        }
+        return null;
+    }
+
+    // ---------- COMPUTED METRICS FOR ANALYTICS KPI & CHARTS ----------
+    decimal GrossRevenue => periodGrossRevenue > 0 ? periodGrossRevenue : periodRevenue;
+    decimal CogsAmount => periodProductionCost;
+    decimal NetIncome => periodRevenue - CogsAmount - periodExpenses;
+    decimal GrossMarginPct => GrossRevenue <= 0 ? 0m : Math.Round((GrossRevenue - CogsAmount) * 100m / GrossRevenue, 1, MidpointRounding.AwayFromZero);
+    int NetMarginPct => periodRevenue <= 0 ? 0 : (int)Math.Round(NetIncome * 100m / periodRevenue, MidpointRounding.AwayFromZero);
+
+    int ArTurnoverDays
+    {
+        get
+        {
+            var unpaid = receivables.Sum(r => r.Balance);
+            if (periodRevenue <= 0 || unpaid <= 0) return 0;
+            return Math.Max(1, (int)Math.Round((unpaid / periodRevenue) * 30m, MidpointRounding.AwayFromZero));
+        }
+    }
+
+    decimal CurrentRatio
+    {
+        get
+        {
+            var currentAssets = periodCollections + salableStockValue + receivables.Sum(r => r.Balance);
+            var currentLiabilities = Math.Max(1m, periodExpenses + periodTax);
+            return Math.Round(currentAssets / currentLiabilities, 1, MidpointRounding.AwayFromZero);
+        }
+    }
+
+    decimal TotalOutflowAmount => CogsAmount + periodExpenses + periodTax;
+
+    List<Slice> BreakdownSlices => new()
+    {
+        new("COGS", (double)CogsAmount, "#5C3A1E"),
+        new("Operating Exp", (double)periodExpenses, "#9B6E46"),
+        new("Taxes", (double)periodTax, "#8BA896"),
+        new("Net Income", (double)Math.Max(0m, NetIncome), "#1B5E34")
+    };
+    double TotalBreakdown => BreakdownSlices.Sum(x => x.Amount);
+
+    double CashFlowMax => Math.Max(20000, Math.Ceiling((double)(trendBuckets.Count > 0 ? trendBuckets.Max(b => Math.Max(b.Collections, b.Expenses)) : 0) / 20000) * 20000);
+    double OpExTaxMax => Math.Max(10000, Math.Ceiling((double)(trendBuckets.Count > 0 ? trendBuckets.Max(b => Math.Max(b.Expenses, b.Tax)) : 0) / 10000) * 10000);
+
+    List<(double X, double InY, double OutY, string Label)> CashFlowPoints
+    {
+        get
+        {
+            var list = new List<(double, double, double, string)>();
+            var count = Math.Max(1, trendBuckets.Count);
+            var step = count > 1 ? 520.0 / (count - 1) : 0;
+            for (int i = 0; i < trendBuckets.Count; i++)
+            {
+                var x = 60 + i * step;
+                var inH = CashFlowMax > 0 ? Math.Min((double)trendBuckets[i].Collections / CashFlowMax * 230, 230) : 0;
+                var outH = CashFlowMax > 0 ? Math.Min((double)trendBuckets[i].Expenses / CashFlowMax * 230, 230) : 0;
+                list.Add((x, 250 - inH, 250 - outH, trendBuckets[i].Label));
+            }
+            return list;
+        }
+    }
+
+    string InflowPolyline => string.Join(" ", CashFlowPoints.Select(p => $"{F(p.X)},{F(p.InY)}"));
+    string OutflowPolyline => string.Join(" ", CashFlowPoints.Select(p => $"{F(p.X)},{F(p.OutY)}"));
+
     decimal CustomerTotal => customers.Sum(c => c.Value);
     decimal CostTotal => costs.Sum(c => c.Value);
-    decimal MethodTotal => Math.Max(1, methods.Sum(m => m.Value));
+    decimal MethodTotal => Math.Max(1m, methods.Sum(m => m.Value));
     List<RecvRow> Receivables => receivables.OrderByDescending(r => r.Balance).ToList();
 
-    // --- HELPERS ---
+    // ---------- HELPERS ----------
     static string F(double d) => d.ToString("0.##", Inv);
     static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
-    static string PesoSigned(decimal v) => v < 0 ? "-₱" + (-v).ToString("N2", Inv) : Peso(v);
+    static string PesoSigned(decimal v) => v < 0 ? "−₱" + (-v).ToString("N2", Inv) : Peso(v);
+    static string Short(decimal v) => v >= 1000 ? "₱" + (v / 1000).ToString("0.#", Inv) + "K" : "₱" + v.ToString("0", Inv);
+    static string AxisLabel(double v) => v == 0 ? "₱0" : (v < 0 ? "−₱" : "₱") + (Math.Abs(v) / 1000).ToString("0", Inv) + "K";
     static int Share(decimal value, decimal total) => total <= 0 ? 0 : (int)Math.Round(value * 100 / total, MidpointRounding.AwayFromZero);
 
-    async Task GenerateReport()
+    // ---------- EVENTS & PDF GENERATION ----------
+    void OnBranchChanged(ChangeEventArgs e)
     {
-        await Task.Delay(1500);
-        showToast = true;
-        StateHasChanged();
-        await Task.Delay(3000);
-        showToast = false;
-        StateHasChanged();
+        if (!canSelectBranch) return;
+        selectedBranchIdStr = e.Value?.ToString() ?? "all";
+        reportBranchIdStr = selectedBranchIdStr;
+        UpdateActiveBranchLabel();
+        ApplyFiltersAndCompute();
+    }
+
+    void OnPeriodChanged(ChangeEventArgs e)
+    {
+        selectedPeriod = e.Value?.ToString() ?? "all";
+        ApplyFiltersAndCompute();
+    }
+
+    async Task GeneratePdfReportAsync()
+    {
+        genError = "";
+        if (endDate.Date < startDate.Date)
+        {
+            genError = "End date can’t be earlier than the start date.";
+            return;
+        }
+
+        generating = true;
+        try
+        {
+            long? genBranchId = null;
+            if (!canSelectBranch && assignedBranchId.HasValue)
+                genBranchId = assignedBranchId.Value;
+            else if (long.TryParse(reportBranchIdStr, out var bid) && bid > 0)
+                genBranchId = bid;
+
+            var branchLabel = genBranchId.HasValue
+                ? branchNames.GetValueOrDefault(genBranchId.Value, "Selected Branch")
+                : "All Branches";
+
+            var defaultBranchId = businessBranches.FirstOrDefault()?.BranchId ?? 0L;
+
+            var rangeOrders = rawOrders.Where(s =>
+            {
+                var bId = s.BranchId == 0 ? defaultBranchId : s.BranchId;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && s.SaleDate.Date >= startDate.Date
+                    && s.SaleDate.Date <= endDate.Date;
+            }).ToList();
+
+            var rangeExpenses = rawExpenses.Where(e =>
+            {
+                var bId = e.BranchId == 0 ? defaultBranchId : e.BranchId;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && e.ExpenseDate.Date >= startDate.Date
+                    && e.ExpenseDate.Date <= endDate.Date;
+            }).ToList();
+
+            var plotById = rawPlots.ToDictionary(p => p.PlotId, p => p);
+            var rangeHarvests = rawHarvests.Where(h =>
+            {
+                var hBranchId = GetLongProp(h.GetType(), h, "BranchId");
+                long bId = hBranchId.HasValue && hBranchId.Value > 0 ? hBranchId.Value : defaultBranchId;
+                var hPlotId = (int)(GetLongProp(h.GetType(), h, "PlotId") ?? 0);
+                if (hPlotId > 0 && plotById.TryGetValue(hPlotId, out var p) && farmToBranch.TryGetValue(p.FarmId, out var fb))
+                    bId = fb;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && h.HarvestDate.Date >= startDate.Date
+                    && h.HarvestDate.Date <= endDate.Date;
+            }).ToList();
+
+            var rangeInv = inventorySnapshot
+                .Where(x => !genBranchId.HasValue || !x.BranchId.HasValue || x.BranchId.Value == genBranchId.Value)
+                .ToList();
+
+            var grossSales = rangeOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+            var netSales = rangeOrders.Sum(OrderTotal);
+            var taxTotal = rangeOrders.Sum(OrderTax);
+            var expTotal = rangeExpenses.Sum(e => e.Amount);
+            var netIncome = netSales - expTotal;
+            var prodCost = rangeHarvests.Sum(h => h.QuantityKg * h.UnitValue);
+            if (prodCost <= 0) prodCost = expTotal;
+            var salableVal = rangeInv.Count > 0
+                ? rangeInv.Sum(x => x.TotalValue)
+                : rangeHarvests.Where(h => string.Equals(h.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+                    .Sum(h => h.QuantityKg * (h.SellingPrice > 0 ? h.SellingPrice : h.UnitValue));
+
+            var html = BuildPdfHtml(
+                reportType,
+                branchLabel,
+                rangeOrders,
+                rangeExpenses,
+                rangeHarvests,
+                rangeInv,
+                grossSales,
+                netSales,
+                taxTotal,
+                expTotal,
+                netIncome,
+                prodCost,
+                salableVal);
+
+            await JS.InvokeVoidAsync("eval", @"
+                window.openPdfPrintWindow = function (htmlContent) {
+                    const existing = document.getElementById('agrinexus-pdf-frame');
+                    if (existing) existing.remove();
+
+                    const iframe = document.createElement('iframe');
+                    iframe.id = 'agrinexus-pdf-frame';
+                    iframe.style.position = 'fixed';
+                    iframe.style.right = '0';
+                    iframe.style.bottom = '0';
+                    iframe.style.width = '1px';
+                    iframe.style.height = '1px';
+                    iframe.style.opacity = '0';
+                    iframe.style.border = '0';
+                    iframe.style.pointerEvents = 'none';
+                    document.body.appendChild(iframe);
+
+                    const win = iframe.contentWindow;
+                    const doc = win && win.document;
+                    if (!win || !doc) return;
+
+                    doc.open();
+                    doc.write(htmlContent);
+                    doc.close();
+
+                    setTimeout(() => {
+                        try {
+                            win.focus();
+                            win.print();
+                        } catch (e) {
+                            console.error('Print error:', e);
+                        }
+                        setTimeout(() => {
+                            const frame = document.getElementById('agrinexus-pdf-frame');
+                            if (frame) frame.remove();
+                        }, 2000);
+                    }, 300);
+                };
+            ");
+
+            await JS.InvokeVoidAsync("openPdfPrintWindow", html);
+
+            toast = $"{reportType} (PDF · A4) for {branchLabel} ({startDate:MMM d} – {endDate:MMM d, yyyy}) ready.";
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(3500);
+            toast = "";
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            genError = "Unable to generate PDF: " + ex.Message;
+        }
+        finally
+        {
+            generating = false;
+        }
+    }
+
+    async Task DownloadReportHtmlAsync()
+    {
+        genError = "";
+        if (endDate.Date < startDate.Date)
+        {
+            genError = "End date can’t be earlier than the start date.";
+            return;
+        }
+
+        generating = true;
+        try
+        {
+            long? genBranchId = null;
+            if (!canSelectBranch && assignedBranchId.HasValue)
+                genBranchId = assignedBranchId.Value;
+            else if (long.TryParse(reportBranchIdStr, out var bid) && bid > 0)
+                genBranchId = bid;
+
+            var branchLabel = genBranchId.HasValue
+                ? branchNames.GetValueOrDefault(genBranchId.Value, "Selected Branch")
+                : "All Branches";
+
+            var defaultBranchId = businessBranches.FirstOrDefault()?.BranchId ?? 0L;
+
+            var rangeOrders = rawOrders.Where(s =>
+            {
+                var bId = s.BranchId == 0 ? defaultBranchId : s.BranchId;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && s.SaleDate.Date >= startDate.Date
+                    && s.SaleDate.Date <= endDate.Date;
+            }).ToList();
+
+            var rangeExpenses = rawExpenses.Where(e =>
+            {
+                var bId = e.BranchId == 0 ? defaultBranchId : e.BranchId;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && e.ExpenseDate.Date >= startDate.Date
+                    && e.ExpenseDate.Date <= endDate.Date;
+            }).ToList();
+
+            var plotById = rawPlots.ToDictionary(p => p.PlotId, p => p);
+            var rangeHarvests = rawHarvests.Where(h =>
+            {
+                var hBranchId = GetLongProp(h.GetType(), h, "BranchId");
+                long bId = hBranchId.HasValue && hBranchId.Value > 0 ? hBranchId.Value : defaultBranchId;
+                var hPlotId = (int)(GetLongProp(h.GetType(), h, "PlotId") ?? 0);
+                if (hPlotId > 0 && plotById.TryGetValue(hPlotId, out var p) && farmToBranch.TryGetValue(p.FarmId, out var fb))
+                    bId = fb;
+                return (!genBranchId.HasValue || bId == genBranchId.Value)
+                    && h.HarvestDate.Date >= startDate.Date
+                    && h.HarvestDate.Date <= endDate.Date;
+            }).ToList();
+
+            var rangeInv = inventorySnapshot
+                .Where(x => !genBranchId.HasValue || !x.BranchId.HasValue || x.BranchId.Value == genBranchId.Value)
+                .ToList();
+
+            var grossSales = rangeOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+            var netSales = rangeOrders.Sum(OrderTotal);
+            var taxTotal = rangeOrders.Sum(OrderTax);
+            var expTotal = rangeExpenses.Sum(e => e.Amount);
+            var netIncome = netSales - expTotal;
+            var prodCost = rangeHarvests.Sum(h => h.QuantityKg * h.UnitValue);
+            if (prodCost <= 0) prodCost = expTotal;
+            var salableVal = rangeInv.Count > 0
+                ? rangeInv.Sum(x => x.TotalValue)
+                : rangeHarvests.Where(h => string.Equals(h.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+                    .Sum(h => h.QuantityKg * (h.SellingPrice > 0 ? h.SellingPrice : h.UnitValue));
+
+            var html = BuildPdfHtml(
+                reportType,
+                branchLabel,
+                rangeOrders,
+                rangeExpenses,
+                rangeHarvests,
+                rangeInv,
+                grossSales,
+                netSales,
+                taxTotal,
+                expTotal,
+                netIncome,
+                prodCost,
+                salableVal);
+
+            var a4PreviewCss = @"
+        <style>
+          @media screen {
+            html { background: #E5E7EB; padding: 20px 0; }
+            body { max-width: 210mm; min-height: 297mm; margin: 0 auto !important; padding: 14mm !important; background: #FFFFFF; box-shadow: 0 4px 20px rgba(0,0,0,0.12); box-sizing: border-box; }
+          }
+          th, .badge, .kpi { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        </style>";
+
+            var printableHtml = html.Replace("</head>", a4PreviewCss + "\n</head>");
+
+            var safeFileName = $"{reportType}_{branchLabel}_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}"
+                .Replace(" ", "_")
+                .Replace("&", "and") + ".html";
+
+            await JS.InvokeVoidAsync("eval", @"
+            window.downloadAgriNexusReport = function (filename, htmlContent) {
+                const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            };
+        ");
+
+            await JS.InvokeVoidAsync("downloadAgriNexusReport", safeFileName, printableHtml);
+
+            toast = $"Downloaded {safeFileName}.";
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(3500);
+            toast = "";
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            genError = "Unable to download report: " + ex.Message;
+        }
+        finally
+        {
+            generating = false;
+        }
+    }
+
+    string GetLogoDataUri()
+    {
+        try
+        {
+            var candidates = new[]
+            {
+                Path.Combine(AppContext.BaseDirectory, "wwwroot", "images", "AgriNexus_finalogo.png"),
+                Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "images", "AgriNexus_finalogo.png")
+            };
+
+            foreach (var path in candidates)
+            {
+                if (File.Exists(path))
+                {
+                    var bytes = File.ReadAllBytes(path);
+                    return "data:image/png;base64," + Convert.ToBase64String(bytes);
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return Nav.ToAbsoluteUri("images/AgriNexus_finalogo.png").ToString();
+    }
+
+    string BuildPdfHtml(
+        string type,
+        string branchLabel,
+        List<SalesOrder> rOrders,
+        List<Expense> rExpenses,
+        List<HarvestRecord> rHarvests,
+        List<(string Name, decimal Qty, decimal UnitPrice, decimal TotalValue, long? BranchId)> rInv,
+        decimal grossSales,
+        decimal netSales,
+        decimal taxTotal,
+        decimal expTotal,
+        decimal netIncome,
+        decimal prodCost,
+        decimal salableVal)
+    {
+        var sb = new StringBuilder();
+        var safeBranch = System.Net.WebUtility.HtmlEncode(branchLabel);
+        var safeType = System.Net.WebUtility.HtmlEncode(type);
+
+        var logoSrc = GetLogoDataUri();
+        var brandLockupHtml = $@"
+            <div style=""display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px;margin-bottom:10px;"">
+                <img src=""{System.Net.WebUtility.HtmlEncode(logoSrc)}"" alt=""AgriNexus Logo"" style=""height:42px;max-width:120px;object-fit:contain;display:block;"" />
+                <div style=""font-size:18px;font-weight:900;letter-spacing:-0.5px;line-height:1.1;"">
+                    <span style=""color:#0A2B1D;"">Agri</span><span style=""color:#78BE3F;"">Nexus</span>
+                </div>
+                <div style=""font-size:12px;font-weight:700;color:#1B5E34;"">{safeBranch}</div>
+            </div>";
+
+        var collectedTotal = rOrders.Sum(s => s.AmountPaid);
+        var balanceTotal = rOrders.Sum(s => Math.Max(0m, OrderTotal(s) - s.AmountPaid));
+        var paidCount = rOrders.Count(s => Math.Max(0m, OrderTotal(s) - s.AmountPaid) <= 0m);
+        var unpaidOrPartialCount = rOrders.Count(s => Math.Max(0m, OrderTotal(s) - s.AmountPaid) > 0m);
+        var stockQtySum = rInv.Count > 0 ? rInv.Sum(x => x.Qty) : salableStockQtyTotal;
+        var stockItemsSum = rInv.Count > 0 ? rInv.Count : salableStockItemsCount;
+
+        bool isBranchReport = type.Contains("Branch", StringComparison.OrdinalIgnoreCase);
+        bool isExpenseOrProdCostReport = type.Contains("Expense", StringComparison.OrdinalIgnoreCase)
+                                     || type.Contains("Production Cost", StringComparison.OrdinalIgnoreCase);
+
+        string kpiGridCols = isBranchReport
+            ? "repeat(6, 1fr)"
+            : (isExpenseOrProdCostReport ? "repeat(2, 1fr)" : "repeat(4, 1fr)");
+
+        string kpi1Label, kpi1Val, kpi2Label, kpi2Val, kpi3Label, kpi3Val, kpi4Label, kpi4Val;
+        string kpi5Label = "", kpi5Val = "", kpi6Label = "", kpi6Val = "";
+        string kpi2Color = "#5C3A1E", kpi3Color = "#1B5E34", kpi4Color = "#2E7D43";
+        string kpi5Color = "#1B5E34", kpi6Color = "#0A2B1D";
+
+        if (type.Contains("Collection", StringComparison.OrdinalIgnoreCase))
+        {
+            kpi1Label = "Total Collected (Paid)";
+            kpi1Val = Peso(collectedTotal);
+            kpi2Label = "Total Net Sales";
+            kpi2Val = Peso(netSales);
+            kpi3Label = "Outstanding Balance";
+            kpi3Val = Peso(balanceTotal);
+            kpi4Label = "Paid / Unpaid-Partial";
+            kpi4Val = $"{paidCount} / {unpaidOrPartialCount}";
+            kpi2Color = "#1B5E34";
+            kpi3Color = balanceTotal > 0 ? "#5C3A1E" : "#1B5E34";
+        }
+        else if (type.Contains("Inventory", StringComparison.OrdinalIgnoreCase))
+        {
+            kpi1Label = "Salable Stock Value";
+            kpi1Val = Peso(salableVal);
+            kpi2Label = "Total Stock Qty";
+            kpi2Val = stockQtySum.ToString("N2", Inv) + " kg";
+            kpi3Label = "Stock Items";
+            kpi3Val = stockItemsSum.ToString();
+            kpi4Label = "Net Sales";
+            kpi4Val = Peso(netSales);
+        }
+        else if (isExpenseOrProdCostReport)
+        {
+            kpi1Label = "Expense Entries";
+            kpi1Val = rExpenses.Count.ToString();
+            kpi2Label = "Total Amount";
+            kpi2Val = Peso(expTotal);
+            kpi2Color = "#5C3A1E";
+            kpi3Label = "";
+            kpi3Val = "";
+            kpi4Label = "";
+            kpi4Val = "";
+        }
+        else if (type.Contains("Tax", StringComparison.OrdinalIgnoreCase))
+        {
+            kpi1Label = "Sales Tax Total";
+            kpi1Val = Peso(taxTotal);
+            kpi2Label = "Gross Sales";
+            kpi2Val = Peso(grossSales);
+            kpi3Label = "Net Sales";
+            kpi3Val = Peso(netSales);
+            kpi4Label = "Total Collected";
+            kpi4Val = Peso(collectedTotal);
+        }
+        else if (isBranchReport)
+        {
+            var activeBranchCount = rOrders
+                .Select(s => s.BranchId == 0 ? (businessBranches.FirstOrDefault()?.BranchId ?? 0L) : s.BranchId)
+                .Concat(rExpenses.Select(e => e.BranchId == 0 ? (businessBranches.FirstOrDefault()?.BranchId ?? 0L) : e.BranchId))
+                .Where(id => id > 0)
+                .Distinct()
+                .Count();
+
+            kpi1Label = "Branches with Activity";
+            kpi1Val = (activeBranchCount > 0 ? activeBranchCount : businessBranches.Count).ToString();
+            kpi2Label = "Total Net Sales";
+            kpi2Val = Peso(netSales);
+            kpi3Label = "Total Collected";
+            kpi3Val = Peso(collectedTotal);
+            kpi4Label = "Total Expenses";
+            kpi4Val = Peso(expTotal);
+            kpi5Label = "Est. Profit";
+            kpi5Val = PesoSigned(netIncome);
+            kpi6Label = "Total Orders";
+            kpi6Val = rOrders.Count.ToString();
+
+            kpi2Color = "#1B5E34";
+            kpi3Color = "#1B5E34";
+            kpi4Color = "#5C3A1E";
+            kpi5Color = netIncome < 0 ? "#DC2626" : "#1B5E34";
+            kpi6Color = "#0A2B1D";
+        }
+        else
+        {
+            kpi1Label = "Gross Sales";
+            kpi1Val = Peso(grossSales);
+            kpi2Label = "Sales Tax Total";
+            kpi2Val = Peso(taxTotal);
+            kpi3Label = "Net Sales";
+            kpi3Val = Peso(netSales);
+            kpi4Label = "Total Collected (Paid)";
+            kpi4Val = Peso(collectedTotal);
+            kpi2Color = "#5C3A1E";
+            kpi3Color = "#1B5E34";
+            kpi4Color = "#1B5E34";
+        }
+
+        var extraBranchKpisHtml = isBranchReport
+            ? $@"
+            <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi5Label)}</div><div class=""kpi-val"" style=""color:{kpi5Color};"">{System.Net.WebUtility.HtmlEncode(kpi5Val)}</div></div>
+            <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi6Label)}</div><div class=""kpi-val"" style=""color:{kpi6Color};"">{System.Net.WebUtility.HtmlEncode(kpi6Val)}</div></div>"
+            : "";
+
+        sb.Append($@"<!DOCTYPE html>
+<html>
+<head>
+<meta charset=""utf-8"" />
+<title>{safeType}</title>
+<style>
+  @page {{ size: A4 portrait; margin: 14mm; }}
+  body {{ font-family: 'Segoe UI', Arial, sans-serif; color: #0A2B1D; margin: 0; padding: 0; font-size: 11px; }}
+  .header {{ border-bottom: 3px solid #1B5E34; padding-bottom: 8px; margin-bottom: 14px; }}
+  .meta-row {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; }}
+  .sub {{ font-size: 10px; color: #475569; }}
+  .badge {{ background: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE; padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 10px; }}
+  .kpi-grid {{ display: grid; grid-template-columns: {kpiGridCols}; gap: {(isBranchReport ? "5px" : "8px")}; margin-bottom: 14px; }}
+  .kpi {{ border: 1px solid #E2ECE6; border-radius: 8px; padding: {(isBranchReport ? "6px 6px" : "8px 10px")}; background: #FAFDFB; min-width: 0; }}
+  .kpi-lbl {{ font-size: {(isBranchReport ? "7px" : "8.5px")}; font-weight: 700; text-transform: uppercase; color: #64748B; line-height: 1.2; }}
+  .kpi-val {{ font-size: {(isBranchReport ? "9.5px" : "11.5px")}; font-weight: 800; color: #1B5E34; margin-top: 2px; line-height: 1.25; word-break: break-word; }}
+  table {{ width: 100%; border-collapse: collapse; margin-top: 8px; }}
+  th {{ background: #1B5E34; color: #FFFFFF; text-align: left; padding: 7px 8px; font-size: 9.5px; text-transform: uppercase; }}
+  td {{ border-bottom: 1px solid #E2ECE6; padding: 6px 8px; font-size: 10px; }}
+  tr:nth-child(even) td {{ background: #F7FAF8; }}
+  .num {{ text-align: right; }}
+  .neg {{ color: #DC2626 !important; font-weight: 700; }}
+  .footer {{ margin-top: 16px; border-top: 1px solid #E2ECE6; padding-top: 8px; font-size: 9px; color: #64748B; display: flex; justify-content: space-between; }}
+</style>
+</head>
+<body>
+  <div class=""header"">
+    {brandLockupHtml}
+    <div class=""meta-row"">
+      <div class=""sub"">Branch: <strong>{safeBranch}</strong> · Period: <strong>{startDate:MMM d, yyyy}</strong> – <strong>{endDate:MMM d, yyyy}</strong></div>
+      <div class=""badge"">{safeType} · A4 PDF</div>
+    </div>
+  </div>
+
+<div class=""kpi-grid"">
+    <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi1Label)}</div><div class=""kpi-val"">{System.Net.WebUtility.HtmlEncode(kpi1Val)}</div></div>
+    <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi2Label)}</div><div class=""kpi-val"" style=""color:{kpi2Color};"">{System.Net.WebUtility.HtmlEncode(kpi2Val)}</div></div>
+    {(isExpenseOrProdCostReport ? "" : $@"
+    <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi3Label)}</div><div class=""kpi-val"" style=""color:{kpi3Color};"">{System.Net.WebUtility.HtmlEncode(kpi3Val)}</div></div>
+    <div class=""kpi""><div class=""kpi-lbl"">{System.Net.WebUtility.HtmlEncode(kpi4Label)}</div><div class=""kpi-val"" style=""color:{kpi4Color};"">{System.Net.WebUtility.HtmlEncode(kpi4Val)}</div></div>")}
+    {extraBranchKpisHtml}
+  </div>");
+
+        if (type.Contains("Inventory", StringComparison.OrdinalIgnoreCase))
+        {
+            sb.Append("<table><thead><tr><th>Item / Stock</th><th class=\"num\">Qty</th><th class=\"num\">Unit Price</th><th class=\"num\">Salable Amount</th></tr></thead><tbody>");
+            foreach (var it in rInv)
+                sb.Append($"<tr><td>{System.Net.WebUtility.HtmlEncode(it.Name)}</td><td class=\"num\">{it.Qty.ToString("N2", Inv)}</td><td class=\"num\">{Peso(it.UnitPrice)}</td><td class=\"num\">{Peso(it.TotalValue)}</td></tr>");
+            if (rInv.Count == 0)
+                sb.Append($"<tr><td colspan=\"4\">Total salable stock value: {Peso(salableVal)} ({salableStockQtyTotal.ToString("N2", Inv)} kg across {salableStockItemsCount} records)</td></tr>");
+            sb.Append("</tbody></table>");
+        }
+        else if (type.Contains("Expense", StringComparison.OrdinalIgnoreCase) || type.Contains("Production Cost", StringComparison.OrdinalIgnoreCase))
+        {
+            sb.Append("<table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th class=\"num\">Amount</th></tr></thead><tbody>");
+            foreach (var e in rExpenses.OrderByDescending(x => x.ExpenseDate))
+                sb.Append($"<tr><td>{e.ExpenseDate:MMM d, yyyy}</td><td>{System.Net.WebUtility.HtmlEncode(e.Category ?? "General")}</td><td>{System.Net.WebUtility.HtmlEncode(e.Description ?? "")}</td><td class=\"num\">{Peso(e.Amount)}</td></tr>");
+            sb.Append("</tbody></table>");
+        }
+        else if (type.Contains("Collection", StringComparison.OrdinalIgnoreCase))
+        {
+            sb.Append("<table><thead><tr><th>Sale No.</th><th>Date</th><th>Method</th><th class=\"num\">Net Total</th><th class=\"num\">Collected (Paid)</th><th class=\"num\">Balance</th><th>Status</th></tr></thead><tbody>");
+            foreach (var s in rOrders.OrderByDescending(x => x.SaleDate))
+            {
+                var total = OrderTotal(s);
+                var paid = s.AmountPaid;
+                var bal = Math.Max(0m, total - paid);
+                var method = GetStringProp(s.GetType(), s, "PaymentMethod", "PaymentMode", "Method", "PayMethod");
+                var methodLabel = string.IsNullOrWhiteSpace(method) ? "Unspecified" : method;
+                var refNo = string.IsNullOrWhiteSpace(s.ReferenceNumber) ? $"SO-{s.SaleId:D4}" : s.ReferenceNumber;
+                var statusLabel = bal <= 0m ? "Paid" : (paid > 0m ? "Partial" : "Unpaid");
+
+                sb.Append($"<tr><td>{System.Net.WebUtility.HtmlEncode(refNo)}</td><td>{s.SaleDate:MMM d, yyyy}</td><td>{System.Net.WebUtility.HtmlEncode(methodLabel)}</td><td class=\"num\">{Peso(total)}</td><td class=\"num\">{Peso(paid)}</td><td class=\"num\">{Peso(bal)}</td><td>{statusLabel}</td></tr>");
+            }
+            if (rOrders.Count == 0)
+                sb.Append("<tr><td colspan=\"7\">No collection records for this date range and branch.</td></tr>");
+            sb.Append("</tbody></table>");
+        }
+        else if (type.Contains("Branch", StringComparison.OrdinalIgnoreCase))
+        {
+            var fallbackBranchId = businessBranches.FirstOrDefault()?.BranchId ?? 0L;
+            var branchRows = businessBranches
+                .Where(b => branchLabel == "All Branches" || string.Equals(b.BranchName, branchLabel, StringComparison.OrdinalIgnoreCase))
+                .Select(b =>
+                {
+                    var bOrders = rOrders.Where(s => (s.BranchId == 0 ? fallbackBranchId : s.BranchId) == b.BranchId).ToList();
+                    var bExpenses = rExpenses.Where(e => (e.BranchId == 0 ? fallbackBranchId : e.BranchId) == b.BranchId).ToList();
+
+                    var bGross = bOrders.Sum(s => s.GrossAmount > 0 ? s.GrossAmount : OrderTotal(s));
+                    var bNet = bOrders.Sum(OrderTotal);
+                    var bPaid = bOrders.Sum(s => s.AmountPaid);
+                    var bExp = bExpenses.Sum(e => e.Amount);
+                    var bProfit = bNet - bExp;
+
+                    return (b.BranchName, OrdersCount: bOrders.Count, bGross, bNet, bPaid, bExp, bProfit);
+                })
+                .OrderByDescending(x => x.bNet)
+                .ToList();
+
+            sb.Append("<table><thead><tr><th>Branch</th><th class=\"num\">Orders</th><th class=\"num\">Gross Sales</th><th class=\"num\">Net Sales</th><th class=\"num\">Collected</th><th class=\"num\">Expenses</th><th class=\"num\">Est. Profit</th></tr></thead><tbody>");
+            foreach (var row in branchRows)
+            {
+                sb.Append($"<tr><td>{System.Net.WebUtility.HtmlEncode(row.BranchName)}</td><td class=\"num\">{row.OrdersCount}</td><td class=\"num\">{Peso(row.bGross)}</td><td class=\"num\">{Peso(row.bNet)}</td><td class=\"num\">{Peso(row.bPaid)}</td><td class=\"num\">{Peso(row.bExp)}</td><td class=\"num {(row.bProfit < 0 ? "neg" : "")}\">{PesoSigned(row.bProfit)}</td></tr>");
+            }
+            if (branchRows.Count == 0)
+                sb.Append("<tr><td colspan=\"7\">No branch records for this date range.</td></tr>");
+            sb.Append("</tbody></table>");
+        }
+        else
+        {
+            sb.Append("<table><thead><tr><th>Sale No.</th><th>Date</th><th class=\"num\">Gross</th><th class=\"num\">Tax</th><th class=\"num\">Net Total</th><th class=\"num\">Paid</th></tr></thead><tbody>");
+            foreach (var s in rOrders.OrderByDescending(x => x.SaleDate))
+            {
+                var t = OrderTotal(s);
+                var g = s.GrossAmount > 0 ? s.GrossAmount : t;
+                var tx = OrderTax(s);
+                var refNo = string.IsNullOrWhiteSpace(s.ReferenceNumber) ? $"SO-{s.SaleId:D4}" : s.ReferenceNumber;
+                sb.Append($"<tr><td>{System.Net.WebUtility.HtmlEncode(refNo)}</td><td>{s.SaleDate:MMM d, yyyy}</td><td class=\"num\">{Peso(g)}</td><td class=\"num\">{Peso(tx)}</td><td class=\"num\">{Peso(t)}</td><td class=\"num\">{Peso(s.AmountPaid)}</td></tr>");
+            }
+            sb.Append("</tbody></table>");
+        }
+
+        sb.Append($@"
+  <div class=""footer"">
+    <span>AgriNexus Financial Report · Generated {DateTime.Now:MMM d, yyyy h:mm tt}</span>
+    <span>Save as PDF in print dialog (Paper size: A4)</span>
+  </div>
+</body>
+</html>");
+
+        return sb.ToString();
     }
 }
