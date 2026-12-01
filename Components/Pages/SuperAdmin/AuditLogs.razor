@@ -353,6 +353,8 @@ else
     static string NormalizeAction(string raw)
     {
         var l = (raw ?? "").Trim().ToLowerInvariant();
+        if (l.Contains("fail") || l.Contains("error") || l.Contains("offline")) return "Failed";
+        if (l.Contains("success") || l.Contains("complete") || l.Contains("synced")) return "Success";
         if (l.Contains("create") || l.Contains("add") || l.Contains("register")) return "Create";
         if (l.Contains("renew") || l.Contains("pay")) return "Renew";
         if (l.Contains("suspend") || l.Contains("reject") || l.Contains("delete") || l.Contains("archiv")) return "Suspend";
@@ -368,7 +370,7 @@ else
         if (l.Contains("business") || l.Contains("tenant")) return "Businesses / Tenants";
         if (l.Contains("plan")) return "Subscription Plans";
         if (l.Contains("subscri")) return "Subscriptions";
-        if (l.Contains("sync")) return "Synchronization";
+        if (l.Contains("sync") || l.Contains("backup") || l.Contains("restore")) return "Synchronization";
         if (l.Contains("platform") || l.Contains("auth") || l.Contains("login")) return "Platform";
         return "Businesses / Tenants";
     }
@@ -411,9 +413,9 @@ else
     // Harmonized AgriNexus Logo Palette (Deep Forest, Leaf Green, & Earth Soil Brown)
     static string ActionClass(string a) => a switch
     {
-        "Create" => "pill-forest",
+        "Create" or "Success" => "pill-forest",
         "Renew" => "pill-leaf",
-        "Suspend" or "Delete" => "pill-earth",
+        "Suspend" or "Delete" or "Failed" => "pill-earth",
         "Retire" or "Sync" => "pill-moss",
         _ => "pill-sage"
     };
@@ -421,6 +423,8 @@ else
     static string ActionIcon(string a) => a switch
     {
         "Create" => "bi-plus-circle-fill",
+        "Success" => "bi-check-circle-fill",
+        "Failed" => "bi-exclamation-triangle-fill",
         "Renew" => "bi-arrow-repeat",
         "Update" => "bi-pencil-square",
         "Suspend" or "Delete" => "bi-slash-circle-fill",

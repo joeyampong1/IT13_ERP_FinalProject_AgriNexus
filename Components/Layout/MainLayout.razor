@@ -1,5 +1,11 @@
 ﻿@inherits LayoutComponentBase
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.DependencyInjection
+@using AgriNexus.DataLayer
 @inject AgriNexus.Services.AuthService Auth
+@inject AgriNexus.Services.DatabaseSyncService SyncService
+@inject AgriNexus.Services.SyncStateService SyncState
+@inject IServiceScopeFactory ScopeFactory
 @inject NavigationManager NavManager
 @inject IJSRuntime JS
 @implements IDisposable
@@ -29,7 +35,7 @@
 
                 <!-- 2. Sync Status Indicator -->
                 <div class="sync-pill @GetSyncClass()">
-                    <i class="bi @GetSyncIcon() @(syncStatus == SyncStatus.Syncing ? "spin" : "")"></i>
+                    <i class="bi @GetSyncIcon() @(SyncState.CurrentState == AgriNexus.Services.GlobalSyncState.Syncing ? "spin" : "")"></i>
                     <span class="d-none d-sm-inline">@GetSyncText()</span>
                 </div>
 
@@ -86,7 +92,7 @@
 </div>
 
 @code {
-    // --- DROPDOWN STATE ---
+    // Dropdown state
     private bool showDropdown = false;
 
     private void ToggleDropdown() => showDropdown = !showDropdown;
@@ -111,51 +117,112 @@
         NavManager.NavigateTo("/profile");
     }
 
-    // --- SYNC STATUS LOGIC ---
-    public enum SyncStatus { Synced, Syncing, Offline }
-    private SyncStatus syncStatus = SyncStatus.Synced;
+    // Actual sync & connectivity monitor
     private System.Threading.Timer? _syncTimer;
+    private CancellationTokenSource? _cts;
+    private bool _isCheckingSync;
 
     protected override void OnInitialized()
     {
-        _syncTimer = new System.Threading.Timer(async _ =>
-        {
-            syncStatus = SyncStatus.Syncing;
-            await InvokeAsync(StateHasChanged);
-
-            await Task.Delay(3000);
-            syncStatus = SyncStatus.Synced;
-            await InvokeAsync(StateHasChanged);
-
-        }, null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20));
+        SyncState.OnChange += HandleSyncStateChanged;
+        _cts = new CancellationTokenSource();
+        _syncTimer = new System.Threading.Timer(_ => _ = RefreshActualSyncStatusAsync(),
+            null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(15));
     }
 
-    private string GetSyncClass() => syncStatus switch
+    private void HandleSyncStateChanged()
     {
-        SyncStatus.Synced => "sync-synced",
-        SyncStatus.Syncing => "sync-syncing",
-        SyncStatus.Offline => "sync-offline",
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task RefreshActualSyncStatusAsync()
+    {
+        if (_isCheckingSync || _cts?.IsCancellationRequested == true)
+            return;
+
+        // Do not overwrite active manual, auto, or scheduled sync
+        if (SyncState.CurrentState == AgriNexus.Services.GlobalSyncState.Syncing)
+            return;
+
+        _isCheckingSync = true;
+        try
+        {
+            var online = await SyncService.IsRemoteOnlineAsync();
+            if (_cts?.IsCancellationRequested == true)
+                return;
+
+            if (!online)
+            {
+                SyncState.SetOffline("Offline Mode");
+                return;
+            }
+
+            // Read actual local database state to see if there are pending records
+            int pendingCount = 0;
+            using var scope = ScopeFactory.CreateScope();
+            var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+
+            var unsyncedBiz = await localDb.Businesses
+                .AsNoTracking()
+                .CountAsync(b => !b.IsArchived && b.SyncStatus != null && b.SyncStatus != "Synced");
+
+            var pendingOrders = await localDb.SalesOrders
+                .AsNoTracking()
+                .CountAsync(o => o.Status == "Pending");
+
+            pendingCount = unsyncedBiz + pendingOrders;
+
+            if (pendingCount > 0)
+            {
+                SyncState.SetSynced($"Pending ({pendingCount})");
+            }
+            else
+            {
+                SyncState.SetSynced("Cloud Synced");
+            }
+        }
+        catch
+        {
+            if (_cts?.IsCancellationRequested != true)
+            {
+                SyncState.SetOffline("Offline Mode");
+            }
+        }
+        finally
+        {
+            _isCheckingSync = false;
+        }
+    }
+
+    private string GetSyncClass() => SyncState.CurrentState switch
+    {
+        AgriNexus.Services.GlobalSyncState.Synced => "sync-synced",
+        AgriNexus.Services.GlobalSyncState.Syncing => "sync-syncing",
+        AgriNexus.Services.GlobalSyncState.Offline => "sync-offline",
         _ => "sync-synced"
     };
 
-    private string GetSyncIcon() => syncStatus switch
+    private string GetSyncIcon() => SyncState.CurrentState switch
     {
-        SyncStatus.Synced => "bi-cloud-check-fill",
-        SyncStatus.Syncing => "bi-arrow-repeat",
-        SyncStatus.Offline => "bi-wifi-off",
+        AgriNexus.Services.GlobalSyncState.Synced => "bi-cloud-check-fill",
+        AgriNexus.Services.GlobalSyncState.Syncing => "bi-arrow-repeat",
+        AgriNexus.Services.GlobalSyncState.Offline => "bi-wifi-off",
         _ => "bi-cloud-check-fill"
     };
 
-    private string GetSyncText() => syncStatus switch
+    private string GetSyncText() => SyncState.CurrentState switch
     {
-        SyncStatus.Synced => "Cloud Synced",
-        SyncStatus.Syncing => "Syncing...",
-        SyncStatus.Offline => "Offline Mode",
+        AgriNexus.Services.GlobalSyncState.Synced => string.IsNullOrWhiteSpace(SyncState.StatusText) ? "Cloud Synced" : SyncState.StatusText,
+        AgriNexus.Services.GlobalSyncState.Syncing => string.IsNullOrWhiteSpace(SyncState.StatusText) ? "Syncing..." : SyncState.StatusText,
+        AgriNexus.Services.GlobalSyncState.Offline => "Offline Mode",
         _ => "Cloud Synced"
     };
 
     public void Dispose()
     {
+        SyncState.OnChange -= HandleSyncStateChanged;
+        _cts?.Cancel();
+        _cts?.Dispose();
         _syncTimer?.Dispose();
     }
 }

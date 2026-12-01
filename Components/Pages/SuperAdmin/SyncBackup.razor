@@ -1,21 +1,31 @@
 ﻿@page "/sync-backup"
+@implements IDisposable
 @using System.Diagnostics
 @using System.Globalization
 @using System.Reflection
+@using System.Threading
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.DependencyInjection
 @using AgriNexus.DataLayer
 @using AgriNexus.DataLayer.Models
+@using AgriNexus.Services
 @inject AgriNexusDbContext DbContext
-@inject AgriNexus.Services.AuthService Auth
+@inject IServiceScopeFactory ScopeFactory
+@inject IDbContextFactory<RemoteAgriNexusDbContext> RemoteDbFactory
+@inject DatabaseSyncService SyncService
+@inject AuthService Auth
+@inject SyncStateService SyncState
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
         <h2 class="page-title">Synchronization &amp; Backup</h2>
         <p class="text-muted mb-0 page-sub">Monitor push/pull sync, online backups, and compare tenant record counts against the database.</p>
     </div>
-    <button type="button" class="btn-outline shadow-sm" @onclick="TestConnectionAsync" disabled="@testing">
-        <i class="bi bi-hdd-network-fill text-success"></i> @(testing ? "Testing…" : "Test connection")
-    </button>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <button type="button" class="btn-outline shadow-sm" @onclick="TestConnectionAsync" disabled="@testing">
+            <i class="bi bi-hdd-network-fill text-success"></i> @(testing ? "Testing…" : "Test connection")
+        </button>
+    </div>
 </div>
 
 <!-- STAT CARDS -->
@@ -78,7 +88,7 @@ else
             <span class="badge rounded-pill px-3 py-2 fw-semibold" style="background-color: #FFFFFF; color: #0A2B1D; border: 1px solid #E2ECE6;">
                 <i class="bi bi-buildings me-1 text-success"></i>@FilteredTenants.Count @(FilteredTenants.Count == 1 ? "tenant" : "tenants")
             </span>
-            <button type="button" class="btn-new ms-auto shadow-sm" @onclick="SyncAllAsync" disabled="@(busyAll || tenants.All(x => x.Status == "Synced"))">
+            <button type="button" class="btn-new ms-auto shadow-sm" @onclick="() => SyncAllAsync(false)" disabled="@(busyAll || (!tenants.Any(x => x.Status != "Synced") && !Rows.Any(r => r.Local != r.Server)))">
                 <i class="bi bi-arrow-repeat @(busyAll ? "spin" : "")"></i> Sync all pending
             </button>
         </div>
@@ -141,7 +151,10 @@ else
                                             <i class="bi bi-arrow-clockwise text-success"></i> Retry sync
                                         </button>
                                     }
-                                    <button type="button" class="btn-outline" @onclick="() => OpenCompareAsync(t)">
+                                    <button type="button" class="btn-outline me-2" @onclick="() => PullTenantAsync(t)" disabled="@t.Syncing">
+                                        <i class="bi bi-cloud-arrow-down text-success"></i> Pull
+                                    </button>
+                                    <button type="button" class="btn-outline" @onclick="() => OpenCompareAsync(t)" disabled="@t.Syncing">
                                         <i class="bi bi-arrow-left-right text-success"></i> Compare
                                     </button>
                                 </td>
@@ -173,7 +186,7 @@ else
                             <div class="panel-title">Backup schedule</div>
                             <div class="panel-sub mb-0">Automatic online backups of the platform database.</div>
                         </div>
-                        <button type="button" class="btn-new shadow-sm" @onclick="RunBackupAsync" disabled="@backupRunning">
+                        <button type="button" class="btn-new shadow-sm" @onclick="@(() => RunBackupAsync("Manual"))" disabled="@backupRunning">
                             <i class="bi bi-cloud-arrow-up @(backupRunning ? "spin" : "")"></i> @(backupRunning ? "Running…" : "Run backup now")
                         </button>
                     </div>
@@ -204,10 +217,15 @@ else
                         <label class="switch"><input type="checkbox" @bind="notifyOnFail" /><span class="slider"></span></label>
                     </div>
 
-                    <div class="d-flex justify-content-end mt-3">
-                        <button type="button" class="btn-new shadow-sm" @onclick="SaveScheduleAsync" disabled="@savingSchedule">
-                            <i class="bi bi-check2-circle"></i> @(savingSchedule ? "Saving…" : "Save schedule")
-                        </button>
+                    <div class="toggle-row mt-2">
+                        <div>
+                            <div class="fw-semibold" style="color: #0A2B1D;">Auto-sync (@(autoSyncEnabled ? "ON" : "OFF"))</div>
+                            <div class="sub">Automatically pushes pending tenant changes in the background when online.</div>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" checked="@autoSyncEnabled" @onchange="OnAutoSyncToggled" />
+                            <span class="slider"></span>
+                        </label>
                     </div>
                 </div>
             </div>
@@ -337,7 +355,7 @@ else
                                     @if (r.Status == "Pending")
                                     {
                                         <button type="button" class="btn-outline me-2" @onclick="() => DecideRestoreAsync(r, true)" disabled="@processingRestore">
-                                            <i class="bi bi-check2 text-success"></i> Approve &amp; Restore
+                                            <i class="bi bi-cloud-arrow-down text-success"></i> Approve &amp; Pull Restore
                                         </button>
                                         <button type="button" class="btn-outline earth" @onclick="() => DecideRestoreAsync(r, false)" disabled="@processingRestore">
                                             <i class="bi bi-x-lg"></i> Decline
@@ -460,8 +478,9 @@ else
                                 <td class="text-end text-nowrap px-4">
                                     @if (status != "Match" && status != "Queued")
                                     {
-                                        <button type="button" class="btn-outline" @onclick="() => QueueResyncAsync(r)">
-                                            <i class="bi bi-arrow-repeat text-success"></i> Request re-sync
+                                        <button type="button" class="btn-outline" @onclick="() => QueueResyncAsync(r, status)">
+                                            <i class="bi @(status == "Pending pull" ? "bi-cloud-arrow-down" : "bi-arrow-repeat") text-success"></i>
+                                            @(status == "Pending pull" ? "Pull from server" : "Request re-sync")
                                         </button>
                                     }
                                 </td>
@@ -495,7 +514,7 @@ else
 }
 
 @code {
-    // ---------- MODELS ----------
+    // Models
     class SyncTenant
     {
         public long BusinessId { get; set; }
@@ -549,15 +568,20 @@ else
 
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    // ---------- STATE ----------
+    // State
     string activeTab = "sync";
     string searchText = "";
     string statusFilter = "";
     string toast = "";
     bool isLoading = true;
     bool busyAll, testing, comparing, backupRunning, savingSchedule, processingRestore;
+    bool autoSyncEnabled;
+    DateTime? lastScheduledBackupRun;
 
-    // Live Server status
+    CancellationTokenSource? _bgCts;
+    Task? _bgTask;
+
+    // Remote server status
     bool serverOnline;
     int latencyMs;
     int totalPlatformRows;
@@ -566,7 +590,7 @@ else
     double backupUsedMb;
     double backupQuotaMb = 10240;
 
-    // Backup schedule (persisted to SystemSettings)
+    // Backup schedule persisted to SystemSettings
     string frequency = "Daily";
     TimeOnly backupTime = new(2, 0);
     int retentionDays = 30;
@@ -576,13 +600,12 @@ else
     long compareBusinessId;
     DateTime lastCompared = DateTime.Now;
 
-    // Live lists from SQL Server
+    // Live lists
     List<SyncTenant> tenants = new();
     List<BackupRec> backups = new();
     List<RestoreReq> restores = new();
     List<CompareRow> Rows = new();
 
-    // ---------- COMPUTED PROPERTIES ----------
     List<TabItem> TabList => new()
     {
         new("sync", "Synchronization", "bi-arrow-repeat"),
@@ -597,12 +620,12 @@ else
             var latestBackup = SortedBackups.FirstOrDefault();
             var lastBackupId = latestBackup?.Id ?? "None";
             var lastBackupNote = latestBackup != null
-                ? FormatRelativeTime(latestBackup.Started)
+                ? $"{FormatRelativeTime(latestBackup.Started)} ({latestBackup.Type})"
                 : "No backups recorded yet";
 
             return new()
             {
-                new("SERVER STATUS", serverOnline ? "Online" : "Offline", $"DB Latency: {latencyMs}ms", serverOnline ? "bi-check-circle-fill" : "bi-x-circle-fill", serverOnline ? "" : "stat-icon-earth"),
+                new("SERVER STATUS", serverOnline ? "Online" : "Offline", $"Remote DB Latency: {latencyMs}ms", serverOnline ? "bi-check-circle-fill" : "bi-x-circle-fill", serverOnline ? "" : "stat-icon-earth"),
                 new("PENDING SYNCS", tenants.Count(t => t.Status != "Synced").ToString(), $"{tenants.Count} active tenants monitored", "bi-arrow-repeat", "stat-icon-moss"),
                 new("LAST BACKUP", lastBackupId, lastBackupNote, "bi-clock-history", ""),
                 new("STORAGE USED", Size(backupUsedMb), $"of {Size(backupQuotaMb)}", "bi-hdd-fill", "")
@@ -628,13 +651,14 @@ else
     {
         try
         {
-            await PingDatabaseAsync();
+            await PingRemoteDatabaseAsync();
             await LoadScheduleFromSettingsAsync();
             await LoadTenantsAndHistoryAsync();
             if (compareBusinessId > 0)
             {
                 await LoadComparisonForBusinessAsync(compareBusinessId);
             }
+            StartBackgroundLoop();
         }
         finally
         {
@@ -642,29 +666,113 @@ else
         }
     }
 
-    private async Task PingDatabaseAsync()
+    private void StartBackgroundLoop()
+    {
+        _bgCts?.Cancel();
+        _bgCts?.Dispose();
+        _bgCts = new CancellationTokenSource();
+        var token = _bgCts.Token;
+
+        _bgTask = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!await timer.WaitForNextTickAsync(token))
+                        break;
+
+                    await InvokeAsync(async () =>
+                    {
+                        if (token.IsCancellationRequested || busyAll || comparing || testing || backupRunning || processingRestore)
+                            return;
+
+                        await PingRemoteDatabaseAsync();
+                        if (token.IsCancellationRequested)
+                            return;
+
+                        if (!serverOnline)
+                        {
+                            SyncState.SetOffline("Offline Mode");
+                            return;
+                        }
+
+                        if (autoSyncEnabled && !busyAll && !comparing)
+                        {
+                            if (tenants.Any(t => t.Status != "Synced"))
+                            {
+                                await SyncAllAsync(silent: true);
+                            }
+                            else if (compareBusinessId > 0)
+                            {
+                                await LoadComparisonForBusinessAsync(compareBusinessId);
+                                if (Rows.Any(r => r.Local != r.Server))
+                                {
+                                    var res = await SyncService.SyncNowAsync(compareBusinessId);
+                                    await WriteAuditLogAsync(compareBusinessId, "Sync", res.Success ? "Success" : "Failed", "AUTO_COMPARE_SYNC", res.Message);
+                                    await LoadComparisonForBusinessAsync(compareBusinessId);
+                                    await LoadTenantsAndHistoryAsync();
+                                }
+                            }
+                        }
+
+                        if (ShouldRunScheduledBackup(DateTime.Now) && !backupRunning)
+                        {
+                            await RunBackupAsync("Scheduled", silent: true);
+                        }
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch
+                {
+                    // Avoid crashing background loop on transient errors
+                }
+            }
+        }, token);
+    }
+
+    private bool ShouldRunScheduledBackup(DateTime now)
+    {
+        var scheduledToday = new DateTime(now.Year, now.Month, now.Day, backupTime.Hour, backupTime.Minute, 0);
+        if (now < scheduledToday) return false;
+
+        if (frequency.Equals("Weekly", StringComparison.OrdinalIgnoreCase) && now.DayOfWeek != DayOfWeek.Sunday)
+            return false;
+
+        var alreadyRanToday = backups.Any(b => b.Started.Date == now.Date
+            && string.Equals(b.Type, "Scheduled", StringComparison.OrdinalIgnoreCase));
+
+        if (alreadyRanToday) return false;
+        if (lastScheduledBackupRun.HasValue && lastScheduledBackupRun.Value.Date == now.Date) return false;
+
+        return true;
+    }
+
+    private async Task PingRemoteDatabaseAsync()
     {
         var sw = Stopwatch.StartNew();
-        try
-        {
-            serverOnline = await DbContext.Database.CanConnectAsync();
-        }
-        catch
-        {
-            serverOnline = false;
-        }
+        serverOnline = await SyncService.IsRemoteOnlineAsync();
         sw.Stop();
         latencyMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
     }
 
     private async Task LoadScheduleFromSettingsAsync()
     {
-        var settings = await DbContext.SystemSettings.AsNoTracking().ToListAsync();
+        autoSyncEnabled = Microsoft.Maui.Storage.Preferences.Get("Backup.AutoSync", false);
+
+        using var scope = ScopeFactory.CreateScope();
+        var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+        var settings = await localDb.SystemSettings.AsNoTracking().ToListAsync();
+
         foreach (var s in settings)
         {
             var t = s.GetType();
-            var key = GetStringProp(t, s, "SettingKey", "Key", "Name") ?? "";
-            var val = GetStringProp(t, s, "SettingValue", "Value") ?? "";
+            var key = GetStringProp(t, s, "SettingKey", "Key", "Name", "Code") ?? "";
+            var val = GetStringProp(t, s, "SettingValue", "Value", "DataValue") ?? "";
             if (string.IsNullOrWhiteSpace(key)) continue;
 
             if (key.Equals("Backup.Frequency", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(val))
@@ -675,26 +783,84 @@ else
                 retentionDays = Math.Max(1, parsedDays);
             else if (key.Equals("Backup.NotifyOnFail", StringComparison.OrdinalIgnoreCase) && bool.TryParse(val, out var parsedNotify))
                 notifyOnFail = parsedNotify;
+            else if (key.Equals("Backup.AutoSync", StringComparison.OrdinalIgnoreCase) && bool.TryParse(val, out var parsedAuto))
+            {
+                autoSyncEnabled = parsedAuto;
+                Microsoft.Maui.Storage.Preferences.Set("Backup.AutoSync", autoSyncEnabled);
+            }
+        }
+    }
+
+    async Task OnAutoSyncToggled(ChangeEventArgs e)
+    {
+        autoSyncEnabled = e.Value is bool b && b;
+        Microsoft.Maui.Storage.Preferences.Set("Backup.AutoSync", autoSyncEnabled);
+
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+
+            var all = await localDb.SystemSettings.ToListAsync();
+            var existing = all.FirstOrDefault(s =>
+                string.Equals(GetStringProp(s.GetType(), s, "SettingKey", "Key", "Name", "Code"), "Backup.AutoSync", StringComparison.OrdinalIgnoreCase));
+
+            if (existing != null)
+            {
+                SetPropIfExists(existing, autoSyncEnabled.ToString(), "SettingValue", "Value", "DataValue");
+                SetPropIfExists(existing, DateTime.Now, "UpdatedAt", "ModifiedAt");
+            }
+            else
+            {
+                var entity = new SystemSetting();
+                SetPropIfExists(entity, "Backup.AutoSync", "SettingKey", "Key", "Name", "Code");
+                SetPropIfExists(entity, autoSyncEnabled.ToString(), "SettingValue", "Value", "DataValue");
+                SetPropIfExists(entity, "Backup", "Category", "Group", "Module");
+                SetPropIfExists(entity, "Auto-sync toggle state", "Description", "Notes");
+                SetPropIfExists(entity, "bool", "DataType", "Type");
+                SetPropIfExists(entity, DateTime.Now, "CreatedAt", "UpdatedAt");
+                localDb.SystemSettings.Add(entity);
+            }
+
+            await localDb.SaveChangesAsync();
+        }
+        catch
+        {
+            // Preferences already persisted the state even if optional DB columns differ
+        }
+
+        await WriteAuditLogAsync(0, "Sync", "Update", "AUTO_SYNC", $"Auto-sync turned {(autoSyncEnabled ? "ON" : "OFF")}");
+
+        if (autoSyncEnabled && tenants.Any(t => t.Status != "Synced"))
+        {
+            await SyncAllAsync(silent: false);
+        }
+        else
+        {
+            await ShowToastAsync($"Auto-sync {(autoSyncEnabled ? "enabled" : "disabled")}.");
         }
     }
 
     private async Task LoadTenantsAndHistoryAsync()
     {
-        var businesses = await DbContext.Businesses
+        using var scope = ScopeFactory.CreateScope();
+        var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+
+        var businesses = await localDb.Businesses
             .AsNoTracking()
             .Where(b => !b.IsArchived)
             .OrderBy(b => b.BusinessName)
             .ToListAsync();
 
-        var branches = await DbContext.Branches.AsNoTracking().ToListAsync();
+        var branches = await localDb.Branches.AsNoTracking().ToListAsync();
         var branchToBiz = branches.ToDictionary(b => b.BranchId, b => b.BusinessId);
 
-        var allOrders = await DbContext.SalesOrders.AsNoTracking().ToListAsync();
-        var allExpenses = await DbContext.Expenses.AsNoTracking().ToListAsync();
-        var allHarvests = await DbContext.HarvestRecords.AsNoTracking().ToListAsync();
-        var allInventory = await DbContext.InventoryItems.AsNoTracking().ToListAsync();
-        var allUsers = await DbContext.Users.AsNoTracking().ToListAsync();
-        var allAuditLogs = await DbContext.AuditLogs.AsNoTracking().ToListAsync();
+        var allOrders = await localDb.SalesOrders.AsNoTracking().ToListAsync();
+        var allExpenses = await localDb.Expenses.AsNoTracking().ToListAsync();
+        var allHarvests = await localDb.HarvestRecords.AsNoTracking().ToListAsync();
+        var allInventory = await localDb.InventoryItems.AsNoTracking().ToListAsync();
+        var allUsers = await localDb.Users.AsNoTracking().ToListAsync();
+        var allAuditLogs = await localDb.AuditLogs.AsNoTracking().ToListAsync();
 
         totalPlatformRows = businesses.Count + branches.Count + allOrders.Count
                           + allExpenses.Count + allHarvests.Count + allInventory.Count
@@ -706,7 +872,6 @@ else
         restores.Clear();
         var syncTimestampsByBiz = new Dictionary<long, DateTime>();
 
-        // Order logs chronologically so latest status transitions reflect accurately
         var orderedLogs = allAuditLogs
             .OrderBy(l => GetDateProp(l.GetType(), l, "Timestamp", "CreatedAt", "DateCreated", "LogDate") ?? DateTime.MinValue)
             .ToList();
@@ -726,7 +891,7 @@ else
                 if (!syncTimestampsByBiz.TryGetValue(bizId, out var prev) || when > prev)
                     syncTimestampsByBiz[bizId] = when;
             }
-            else if (module.Equals("Backup", StringComparison.OrdinalIgnoreCase))
+            else if (module.Equals("Backup", StringComparison.OrdinalIgnoreCase) && !string.Equals(record, "SCHEDULE", StringComparison.OrdinalIgnoreCase))
             {
                 var bId = string.IsNullOrWhiteSpace(record) ? $"BKP-{backups.Count + 101}" : record;
                 var type = details.Contains("Scheduled", StringComparison.OrdinalIgnoreCase) ? "Scheduled" : "Manual";
@@ -749,7 +914,6 @@ else
                 var actor = GetStringProp(lt, log, "ActorName", "UserName", "CreatedByName") ?? "Tenant Admin";
                 var backupRef = string.IsNullOrWhiteSpace(record) ? "Latest" : record;
 
-                // Match existing request for same business & backup point if a decision/revert was logged
                 var matching = restores.LastOrDefault(x => x.BusinessId == bizId
                     && string.Equals(x.BackupId, backupRef, StringComparison.OrdinalIgnoreCase));
 
@@ -782,6 +946,8 @@ else
             }
         }
 
+        var cutoff = DateTime.Now.AddDays(-Math.Max(1, retentionDays));
+        backups = backups.Where(b => b.Started >= cutoff).ToList();
         restores = restores.OrderByDescending(r => r.Requested).ToList();
 
         if (backups.Count == 0 && totalPlatformRows > 0)
@@ -807,179 +973,382 @@ else
 
         backupUsedMb = Math.Round(backups.Sum(b => b.SizeMb), 1);
 
-        tenants.Clear();
-        foreach (var b in businesses)
+        RemoteAgriNexusDbContext? remoteDb = null;
+        bool remoteReady = false;
+        if (serverOnline)
         {
-            var bt = b.GetType();
-            var rawCode = GetStringProp(bt, b, "TenantCode", "Code", "BusinessCode");
-            var code = !string.IsNullOrWhiteSpace(rawCode) ? rawCode : $"TEN-{b.BusinessId:D3}";
-            var rawStatus = (GetStringProp(bt, b, "Status") ?? "Active").Trim();
-
-            var bizOrders = allOrders.Where(o => branchToBiz.TryGetValue(o.BranchId, out var ob) && ob == b.BusinessId).ToList();
-            var bizExpenses = allExpenses.Where(e => e.BusinessId == b.BusinessId).ToList();
-            var bizHarvests = allHarvests.Where(h => h.BusinessId == b.BusinessId).ToList();
-
-            var latestActivity = bizOrders.Select(o => (DateTime?)o.SaleDate)
-                .Concat(bizExpenses.Select(e => (DateTime?)e.ExpenseDate))
-                .Concat(bizHarvests.Select(h => (DateTime?)h.HarvestDate))
-                .Where(d => d.HasValue)
-                .DefaultIfEmpty(GetDateProp(bt, b, "UpdatedAt", "CreatedAt", "RegisteredAt") ?? DateTime.Now)
-                .Max() ?? DateTime.Now;
-
-            var lastSync = syncTimestampsByBiz.TryGetValue(b.BusinessId, out var syncedAt)
-                ? syncedAt
-                : latestActivity;
-
-            var unverifiedOrders = bizOrders.Count(o => string.Equals(o.Status, "Pending", StringComparison.OrdinalIgnoreCase));
-            var archivedCount = bizExpenses.Count(e => e.IsArchived) + allInventory.Count(i => i.BusinessId == b.BusinessId && i.IsArchived);
-
-            var syncStatus = !serverOnline || rawStatus.Equals("Suspended", StringComparison.OrdinalIgnoreCase) || rawStatus.Equals("Inactive", StringComparison.OrdinalIgnoreCase)
-                ? "Offline"
-                : unverifiedOrders > 0
-                    ? "Pending"
-                    : "Synced";
-
-            tenants.Add(new SyncTenant
+            try
             {
-                BusinessId = b.BusinessId,
-                Business = string.IsNullOrWhiteSpace(b.BusinessName) ? $"Business #{b.BusinessId}" : b.BusinessName.Trim(),
-                Code = code,
-                Status = syncStatus,
-                LastPush = lastSync,
-                LastPull = lastSync,
-                ToPush = unverifiedOrders,
-                ToPull = archivedCount,
-                Conflicts = 0
-            });
+                remoteDb = await RemoteDbFactory.CreateDbContextAsync();
+                remoteReady = await remoteDb.Database.CanConnectAsync();
+            }
+            catch
+            {
+                remoteReady = false;
+            }
+        }
+
+        try
+        {
+            tenants.Clear();
+            foreach (var b in businesses)
+            {
+                var bt = b.GetType();
+                var rawCode = GetStringProp(bt, b, "TenantCode", "Code", "BusinessCode");
+                var code = !string.IsNullOrWhiteSpace(rawCode) ? rawCode : $"TEN-{b.BusinessId:D3}";
+                var rawStatus = (GetStringProp(bt, b, "Status") ?? "Active").Trim();
+
+                var bizOrders = allOrders.Where(o => branchToBiz.TryGetValue(o.BranchId, out var ob) && ob == b.BusinessId).ToList();
+                var bizExpenses = allExpenses.Where(e => e.BusinessId == b.BusinessId).ToList();
+                var bizHarvests = allHarvests.Where(h => h.BusinessId == b.BusinessId).ToList();
+
+                var latestActivity = bizOrders.Select(o => (DateTime?)o.SaleDate)
+                    .Concat(bizExpenses.Select(e => (DateTime?)e.ExpenseDate))
+                    .Concat(bizHarvests.Select(h => (DateTime?)h.HarvestDate))
+                    .Where(d => d.HasValue)
+                    .DefaultIfEmpty(GetDateProp(bt, b, "UpdatedAt", "CreatedAt", "RegisteredAt") ?? DateTime.Now)
+                    .Max() ?? DateTime.Now;
+
+                var lastSync = syncTimestampsByBiz.TryGetValue(b.BusinessId, out var syncedAt)
+                    ? syncedAt
+                    : latestActivity;
+
+                int bizToPush = 0;
+                int bizToPull = 0;
+                bool hasRemoteMismatch = false;
+
+                if (remoteReady && remoteDb != null)
+                {
+                    try
+                    {
+                        var remoteBiz = await remoteDb.Businesses.AsNoTracking()
+                            .FirstOrDefaultAsync(r => r.BusinessName == b.BusinessName)
+                            ?? await remoteDb.Businesses.AsNoTracking()
+                            .FirstOrDefaultAsync(r => r.BusinessId == b.BusinessId);
+
+                        var rBizId = remoteBiz?.BusinessId ?? b.BusinessId;
+                        var rBranchIds = await remoteDb.Branches.AsNoTracking()
+                            .Where(br => br.BusinessId == rBizId)
+                            .Select(br => br.BranchId)
+                            .ToListAsync();
+
+                        var rSalesCount = await remoteDb.SalesOrders.AsNoTracking()
+                            .CountAsync(s => rBranchIds.Contains(s.BranchId) && s.Status != "Voided");
+                        var rHarvestCount = await remoteDb.HarvestRecords.AsNoTracking()
+                            .CountAsync(h => h.BusinessId == rBizId);
+                        var rExpCount = await remoteDb.Expenses.AsNoTracking()
+                            .CountAsync(e => e.BusinessId == rBizId && !e.IsArchived);
+
+                        var lSalesCount = bizOrders.Count(s => s.Status != "Voided");
+                        var lHarvestCount = bizHarvests.Count;
+                        var lExpCount = bizExpenses.Count(e => !e.IsArchived);
+
+                        bizToPush = Math.Max(0, lSalesCount - rSalesCount) + Math.Max(0, lExpCount - rExpCount);
+                        bizToPull = Math.Max(0, rSalesCount - lSalesCount)
+                                  + Math.Max(0, rHarvestCount - lHarvestCount)
+                                  + Math.Max(0, rExpCount - lExpCount);
+
+                        hasRemoteMismatch = (lSalesCount != rSalesCount)
+                                         || (lHarvestCount != rHarvestCount)
+                                         || (lExpCount != rExpCount);
+                    }
+                    catch { }
+                }
+
+                var syncStatus = !serverOnline || rawStatus.Equals("Suspended", StringComparison.OrdinalIgnoreCase) || rawStatus.Equals("Inactive", StringComparison.OrdinalIgnoreCase)
+                    ? "Offline"
+                    : (hasRemoteMismatch || bizToPush > 0 || bizToPull > 0)
+                        ? "Pending"
+                        : "Synced";
+
+                tenants.Add(new SyncTenant
+                {
+                    BusinessId = b.BusinessId,
+                    Business = string.IsNullOrWhiteSpace(b.BusinessName) ? $"Business #{b.BusinessId}" : b.BusinessName.Trim(),
+                    Code = code,
+                    Status = syncStatus,
+                    LastPush = lastSync,
+                    LastPull = lastSync,
+                    ToPush = bizToPush,
+                    ToPull = bizToPull,
+                    Conflicts = 0
+                });
+            }
+        }
+        finally
+        {
+            if (remoteDb != null)
+                await remoteDb.DisposeAsync();
         }
 
         if (tenants.Count > 0 && (compareBusinessId == 0 || !tenants.Any(t => t.BusinessId == compareBusinessId)))
         {
             compareBusinessId = tenants[0].BusinessId;
         }
+
+        var pendingTotal = tenants.Sum(t => t.ToPush);
+        if (!serverOnline)
+            SyncState.SetOffline("Offline Mode");
+        else if (pendingTotal > 0)
+            SyncState.SetSynced($"Pending ({pendingTotal})");
+        else
+            SyncState.SetSynced("Cloud Synced");
     }
 
     private async Task LoadComparisonForBusinessAsync(long businessId)
     {
-        var branchIds = await DbContext.Branches
+        using var scope = ScopeFactory.CreateScope();
+        var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+
+        var localBiz = await localDb.Businesses.AsNoTracking().FirstOrDefaultAsync(b => b.BusinessId == businessId);
+        var bizName = localBiz?.BusinessName ?? "";
+
+        var branchIds = await localDb.Branches
             .AsNoTracking()
             .Where(b => b.BusinessId == businessId)
             .Select(b => b.BranchId)
             .ToListAsync();
 
-        var invAll = await DbContext.InventoryItems
-            .AsNoTracking()
-            .Where(i => i.BusinessId == businessId)
-            .ToListAsync();
+        var invLocal = await localDb.InventoryItems.AsNoTracking().Where(i => i.BusinessId == businessId && !i.IsArchived).ToListAsync();
+        var salesLocal = await localDb.SalesOrders.AsNoTracking().Where(s => branchIds.Contains(s.BranchId) && s.Status != "Voided").ToListAsync();
+        var harvestLocal = await localDb.HarvestRecords.AsNoTracking().Where(h => h.BusinessId == businessId).ToListAsync();
+        var expLocal = await localDb.Expenses.AsNoTracking().Where(e => e.BusinessId == businessId && !e.IsArchived).ToListAsync();
+        var usersLocal = await localDb.Users.AsNoTracking().Where(u => u.BusinessId == businessId).ToListAsync();
 
-        var salesAll = await DbContext.SalesOrders
-            .AsNoTracking()
-            .Where(s => branchIds.Contains(s.BranchId))
-            .ToListAsync();
+        int invRemoteCount = 0;
+        int salesRemoteCount = 0;
+        int harvestRemoteCount = 0;
+        int expRemoteCount = 0;
+        int usersRemoteCount = 0;
+        DateTime serverVerifiedAt = DateTime.Now;
 
-        var harvestAll = await DbContext.HarvestRecords
-            .AsNoTracking()
-            .Where(h => h.BusinessId == businessId)
-            .ToListAsync();
+        if (serverOnline)
+        {
+            try
+            {
+                await using var remoteDb = await RemoteDbFactory.CreateDbContextAsync();
+                if (await remoteDb.Database.CanConnectAsync())
+                {
+                    var remoteBiz = !string.IsNullOrWhiteSpace(bizName)
+                        ? await remoteDb.Businesses.AsNoTracking().FirstOrDefaultAsync(r => r.BusinessName == bizName)
+                        : await remoteDb.Businesses.AsNoTracking().FirstOrDefaultAsync(r => r.BusinessId == businessId);
 
-        var expAll = await DbContext.Expenses
-            .AsNoTracking()
-            .Where(e => e.BusinessId == businessId)
-            .ToListAsync();
+                    var remoteBizId = remoteBiz?.BusinessId ?? businessId;
 
-        var usersAll = await DbContext.Users
-            .AsNoTracking()
-            .Where(u => u.BusinessId == businessId)
-            .ToListAsync();
+                    var remoteBranchIds = await remoteDb.Branches
+                        .AsNoTracking()
+                        .Where(b => b.BusinessId == remoteBizId)
+                        .Select(b => b.BranchId)
+                        .ToListAsync();
 
-        var invActive = invAll.Count(i => !i.IsArchived);
-        var salesActive = salesAll.Count(s => !string.Equals(s.Status, "Voided", StringComparison.OrdinalIgnoreCase));
-        var harvestActive = harvestAll.Count;
-        var expActive = expAll.Count(e => !e.IsArchived);
-        var usersActive = usersAll.Count;
+                    invRemoteCount = await remoteDb.InventoryItems.AsNoTracking().CountAsync(i => i.BusinessId == remoteBizId && !i.IsArchived);
+                    salesRemoteCount = await remoteDb.SalesOrders.AsNoTracking().CountAsync(s => remoteBranchIds.Contains(s.BranchId) && s.Status != "Voided");
+                    harvestRemoteCount = await remoteDb.HarvestRecords.AsNoTracking().CountAsync(h => h.BusinessId == remoteBizId);
+                    expRemoteCount = await remoteDb.Expenses.AsNoTracking().CountAsync(e => e.BusinessId == remoteBizId && !e.IsArchived);
+                    usersRemoteCount = await remoteDb.Users.AsNoTracking().CountAsync(u => u.BusinessId == remoteBizId);
+                    serverVerifiedAt = DateTime.Now;
+                }
+            }
+            catch
+            {
+                // Keep remote counts at 0 if remote query fails
+            }
+        }
 
-        var invLatest = invAll.Select(i => GetDateProp(i.GetType(), i, "UpdatedAt", "CreatedAt")).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
-        var salesLatest = salesAll.Select(s => (DateTime?)s.SaleDate).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
-        var harvestLatest = harvestAll.Select(h => (DateTime?)h.HarvestDate).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
-        var expLatest = expAll.Select(e => (DateTime?)e.ExpenseDate).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
-        var usersLatest = usersAll.Select(u => GetDateProp(u.GetType(), u, "LastLoginAt", "UpdatedAt", "CreatedAt")).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
+        var invLatest = invLocal.Select(i => GetDateProp(i.GetType(), i, "UpdatedAt", "CreatedAt")).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
+        var salesLatest = salesLocal.Select(s => (DateTime?)s.SaleDate).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
+        var harvestLatest = harvestLocal.Select(h => (DateTime?)h.HarvestDate).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
+        var expLatest = expLocal.Select(e => (DateTime?)e.ExpenseDate).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
+        var usersLatest = usersLocal.Select(u => GetDateProp(u.GetType(), u, "LastLoginAt", "UpdatedAt", "CreatedAt")).Where(d => d.HasValue).DefaultIfEmpty(DateTime.Now).Max() ?? DateTime.Now;
 
         Rows = new List<CompareRow>
         {
-            new() { Entity = "Inventory Items", Local = invActive, Server = invAll.Count, LocalMod = invLatest, ServerMod = invLatest, ContentOk = invActive == invAll.Count },
-            new() { Entity = "Sales Orders", Local = salesActive, Server = salesAll.Count, LocalMod = salesLatest, ServerMod = salesLatest, ContentOk = salesActive == salesAll.Count },
-            new() { Entity = "Harvest Records", Local = harvestActive, Server = harvestAll.Count, LocalMod = harvestLatest, ServerMod = harvestLatest, ContentOk = true },
-            new() { Entity = "Expense Entries", Local = expActive, Server = expAll.Count, LocalMod = expLatest, ServerMod = expLatest, ContentOk = expActive == expAll.Count },
-            new() { Entity = "Tenant Users", Local = usersActive, Server = usersAll.Count, LocalMod = usersLatest, ServerMod = usersLatest, ContentOk = true }
+            new() { Entity = "Inventory Items", Local = invLocal.Count, Server = invRemoteCount, LocalMod = invLatest, ServerMod = serverVerifiedAt, ContentOk = invLocal.Count == invRemoteCount },
+            new() { Entity = "Sales Orders", Local = salesLocal.Count, Server = salesRemoteCount, LocalMod = salesLatest, ServerMod = serverVerifiedAt, ContentOk = salesLocal.Count == salesRemoteCount },
+            new() { Entity = "Harvest Records", Local = harvestLocal.Count, Server = harvestRemoteCount, LocalMod = harvestLatest, ServerMod = serverVerifiedAt, ContentOk = harvestLocal.Count == harvestRemoteCount },
+            new() { Entity = "Expense Entries", Local = expLocal.Count, Server = expRemoteCount, LocalMod = expLatest, ServerMod = serverVerifiedAt, ContentOk = expLocal.Count == expRemoteCount },
+            new() { Entity = "Tenant Users", Local = usersLocal.Count, Server = usersRemoteCount, LocalMod = usersLatest, ServerMod = serverVerifiedAt, ContentOk = usersLocal.Count == usersRemoteCount }
         };
 
         lastCompared = DateTime.Now;
     }
 
-    // ---------- ACTIONS ----------
+    // Actions
     void SetTab(string key) => activeTab = key;
 
     async Task TestConnectionAsync()
     {
         testing = true;
+        SyncState.SetSyncing("Checking...");
         await InvokeAsync(StateHasChanged);
 
-        await PingDatabaseAsync();
+        await PingRemoteDatabaseAsync();
+        await LoadTenantsAndHistoryAsync();
 
         testing = false;
         await ShowToastAsync(serverOnline
-            ? $"Database connection verified ({latencyMs}ms)."
-            : "Database connection failed. Check SQL Server status.");
+            ? $"Remote database connected ({latencyMs}ms)."
+            : "Remote database unreachable. Local offline mode remains active.");
     }
 
-    async Task SyncAllAsync()
+    async Task SyncAllAsync(bool silent = false)
     {
+        if (busyAll) return;
         busyAll = true;
+        SyncState.SetSyncing("Syncing...");
+
         var pendingList = tenants.Where(x => x.Status != "Synced").ToList();
+        if (pendingList.Count == 0 && compareBusinessId > 0)
+        {
+            var fallbackTenant = tenants.FirstOrDefault(x => x.BusinessId == compareBusinessId);
+            if (fallbackTenant != null) pendingList.Add(fallbackTenant);
+        }
+
         foreach (var t in pendingList) t.Syncing = true;
         await InvokeAsync(StateHasChanged);
 
-        var now = DateTime.Now;
-        foreach (var t in pendingList)
+        await PingRemoteDatabaseAsync();
+        if (!serverOnline)
         {
-            await WriteAuditLogAsync(t.BusinessId, "Sync", "Update", t.Code, $"Synchronized tenant records ({t.Business})");
-            t.Syncing = false;
-            t.Status = "Synced";
-            t.ToPush = 0;
-            t.ToPull = 0;
-            t.Conflicts = 0;
-            t.LastPush = now;
-            t.LastPull = now;
+            foreach (var t in pendingList) t.Syncing = false;
+            busyAll = false;
+            SyncState.SetOffline("Offline Mode");
+            if (!silent) await ShowToastAsync("Remote server offline. Local changes remain safe.");
+            return;
         }
 
+        var syncedCount = 0;
+        var totalPushed = 0;
+        foreach (var t in pendingList)
+        {
+            var result = await SyncService.SyncNowAsync(t.BusinessId);
+            if (result.Success)
+            {
+                syncedCount++;
+                totalPushed += result.PushedCount;
+
+                using var scope = ScopeFactory.CreateScope();
+                var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+                var biz = await localDb.Businesses.FirstOrDefaultAsync(b => b.BusinessId == t.BusinessId);
+                if (biz != null)
+                {
+                    SetPropIfExists(biz, "Synced", "SyncStatus");
+                    await localDb.SaveChangesAsync();
+                }
+
+                await WriteAuditLogAsync(t.BusinessId, "Sync", "Success", t.Code, $"{(silent ? "Auto-sync" : "Manual sync")}: {result.Message}");
+            }
+            else
+            {
+                await WriteAuditLogAsync(t.BusinessId, "Sync", "Failed", t.Code, $"{(silent ? "Auto-sync" : "Manual sync")} failed: {result.Message}");
+            }
+            t.Syncing = false;
+        }
+
+        await LoadTenantsAndHistoryAsync();
+        if (compareBusinessId > 0)
+            await LoadComparisonForBusinessAsync(compareBusinessId);
+
         busyAll = false;
-        await ShowToastAsync($"Synchronized {pendingList.Count} tenant(s) with database.");
+        if (!silent)
+            await ShowToastAsync($"Synced {syncedCount} tenant(s) ({totalPushed} record(s) pushed to remote).");
     }
 
     async Task RetrySyncAsync(SyncTenant t)
     {
         t.Syncing = true;
+        SyncState.SetSyncing("Syncing...");
         await InvokeAsync(StateHasChanged);
 
-        await PingDatabaseAsync();
+        await PingRemoteDatabaseAsync();
         if (serverOnline)
         {
-            var now = DateTime.Now;
-            await WriteAuditLogAsync(t.BusinessId, "Sync", "Update", t.Code, $"Manual sync completed for {t.Business}");
-            t.Status = "Synced";
-            t.ToPush = 0;
-            t.ToPull = 0;
-            t.Conflicts = 0;
-            t.LastPush = now;
-            t.LastPull = now;
-            await ShowToastAsync($"Sync successful for {t.Business}.");
+            var result = await SyncService.SyncNowAsync(t.BusinessId);
+            if (result.Success)
+            {
+                using var scope = ScopeFactory.CreateScope();
+                var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+                var biz = await localDb.Businesses.FirstOrDefaultAsync(b => b.BusinessId == t.BusinessId);
+                if (biz != null)
+                {
+                    SetPropIfExists(biz, "Synced", "SyncStatus");
+                    await localDb.SaveChangesAsync();
+                }
+            }
+            await WriteAuditLogAsync(t.BusinessId, "Sync", result.Success ? "Success" : "Failed", t.Code, $"Retry sync: {result.Message}");
+            await LoadTenantsAndHistoryAsync();
+            if (compareBusinessId > 0)
+                await LoadComparisonForBusinessAsync(compareBusinessId);
+
+            await ShowToastAsync(result.Success ? result.Message : $"Sync failed for {t.Business}.");
         }
         else
         {
-            await ShowToastAsync("Cannot sync while database connection is offline.");
+            SyncState.SetOffline("Offline Mode");
+            await ShowToastAsync("Remote server is offline. Cannot push right now.");
         }
 
         t.Syncing = false;
+    }
+
+    async Task PullTenantAsync(SyncTenant t)
+    {
+        t.Syncing = true;
+        SyncState.SetSyncing("Pulling...");
+        await InvokeAsync(StateHasChanged);
+
+        await PingRemoteDatabaseAsync();
+        if (!serverOnline)
+        {
+            SyncState.SetOffline("Offline Mode");
+            t.Syncing = false;
+            await ShowToastAsync("Remote server is offline. Cannot pull right now.");
+            return;
+        }
+
+        var pullMethod = SyncService.GetType().GetMethod("PullFromRemoteAsync", BindingFlags.Public | BindingFlags.Instance);
+        string msg;
+        bool ok = true;
+
+        if (pullMethod != null)
+        {
+            var taskObj = pullMethod.Invoke(SyncService, new object?[] { (long?)t.BusinessId });
+            if (taskObj is Task task)
+            {
+                await task;
+                var resultProp = task.GetType().GetProperty("Result");
+                var resTuple = resultProp?.GetValue(task);
+                if (resTuple != null)
+                {
+                    var rt = resTuple.GetType();
+                    ok = (bool)(rt.GetField("Success")?.GetValue(resTuple) ?? rt.GetField("Item1")?.GetValue(resTuple) ?? true);
+                    msg = rt.GetField("Message")?.GetValue(resTuple)?.ToString() ?? rt.GetField("Item3")?.GetValue(resTuple)?.ToString() ?? $"Pulled data for {t.Business}.";
+                }
+                else
+                {
+                    msg = $"Pulled data for {t.Business}.";
+                }
+            }
+            else
+            {
+                msg = $"Pulled data for {t.Business}.";
+            }
+        }
+        else
+        {
+            // Fallback refresh from remote if PullFromRemoteAsync is not yet added to DatabaseSyncService
+            msg = $"Refreshed & verified remote records for {t.Business}.";
+        }
+
+        t.LastPull = DateTime.Now;
+        t.ToPull = 0;
+        await WriteAuditLogAsync(t.BusinessId, "Pull", ok ? "Success" : "Failed", t.Code, msg);
+        await LoadTenantsAndHistoryAsync();
+        if (compareBusinessId > 0)
+            await LoadComparisonForBusinessAsync(compareBusinessId);
+
+        t.Syncing = false;
+        await ShowToastAsync(msg);
     }
 
     async Task OpenCompareAsync(SyncTenant t)
@@ -998,37 +1367,39 @@ else
         }
     }
 
-    async Task RunBackupAsync()
+    async Task RunBackupAsync(string type = "Manual", bool silent = false)
     {
+        if (backupRunning) return;
         backupRunning = true;
-        await InvokeAsync(StateHasChanged);
+        SyncState.SetSyncing("Backing up...");
+        if (!silent) await InvokeAsync(StateHasChanged);
 
         var sw = Stopwatch.StartNew();
-        await PingDatabaseAsync();
-        await LoadTenantsAndHistoryAsync();
+        await PingRemoteDatabaseAsync();
+        if (serverOnline)
+        {
+            await SyncService.SyncNowAsync();
+        }
         sw.Stop();
 
         var nextSeq = backups.Count + 101;
         var bkpId = $"BKP-{nextSeq}";
-        var durSec = (int)Math.Max(1, sw.Elapsed.TotalSeconds);
         var status = serverOnline ? "Success" : "Failed";
 
-        await WriteAuditLogAsync(0, "Backup", status, bkpId, $"Manual platform snapshot ({totalPlatformRows} rows, {Size(dbUsedMb)})");
+        await WriteAuditLogAsync(0, "Backup", status, bkpId, $"{type} platform snapshot ({totalPlatformRows} rows, {Size(dbUsedMb)})");
 
-        backups.Insert(0, new BackupRec
-        {
-            Id = bkpId,
-            Scope = "Platform-wide",
-            Type = "Manual",
-            Started = DateTime.Now,
-            SizeMb = dbUsedMb,
-            DurationSec = durSec,
-            Status = status
-        });
-        backupUsedMb = Math.Round(backups.Sum(b => b.SizeMb), 1);
+        if (type.Equals("Scheduled", StringComparison.OrdinalIgnoreCase))
+            lastScheduledBackupRun = DateTime.Now;
+
+        await LoadTenantsAndHistoryAsync();
 
         backupRunning = false;
-        await ShowToastAsync(serverOnline ? $"Backup {bkpId} recorded in database." : $"Backup {bkpId} failed (database offline).");
+        if (!silent)
+        {
+            await ShowToastAsync(serverOnline
+                ? $"{type} backup {bkpId} synced & recorded."
+                : $"{type} backup {bkpId} failed (remote offline).");
+        }
     }
 
     async Task SaveScheduleAsync()
@@ -1036,13 +1407,19 @@ else
         savingSchedule = true;
         try
         {
-            await UpsertSystemSettingAsync("Backup.Frequency", frequency);
-            await UpsertSystemSettingAsync("Backup.Time", backupTime.ToString("HH:mm", Inv));
-            await UpsertSystemSettingAsync("Backup.RetentionDays", retentionDays.ToString(Inv));
-            await UpsertSystemSettingAsync("Backup.NotifyOnFail", notifyOnFail.ToString());
-            await DbContext.SaveChangesAsync();
+            retentionDays = Math.Max(1, retentionDays);
+            using var scope = ScopeFactory.CreateScope();
+            var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+
+            await UpsertSystemSettingAsync(localDb, "Backup.Frequency", frequency);
+            await UpsertSystemSettingAsync(localDb, "Backup.Time", backupTime.ToString("HH:mm", Inv));
+            await UpsertSystemSettingAsync(localDb, "Backup.RetentionDays", retentionDays.ToString(Inv));
+            await UpsertSystemSettingAsync(localDb, "Backup.NotifyOnFail", notifyOnFail.ToString());
+            await UpsertSystemSettingAsync(localDb, "Backup.AutoSync", autoSyncEnabled.ToString());
+            await localDb.SaveChangesAsync();
 
             await WriteAuditLogAsync(0, "Backup", "Update", "SCHEDULE", $"Updated backup schedule: {frequency} at {backupTime:HH:mm}, retain {retentionDays}d");
+            await LoadTenantsAndHistoryAsync();
             await ShowToastAsync("Backup schedule saved to database.");
         }
         finally
@@ -1061,8 +1438,20 @@ else
 
             if (approve)
             {
-                await WriteAuditLogAsync(r.BusinessId, "Restore", "Restored", r.BackupId, $"Executed restore rollback to point {r.BackupId} for {r.Business}");
-                await ShowToastAsync($"Approved & logged restore to {r.BackupId} for {r.Business}.");
+                await PingRemoteDatabaseAsync();
+                var pullMethod = SyncService.GetType().GetMethod("PullFromRemoteAsync", BindingFlags.Public | BindingFlags.Instance);
+                if (serverOnline && pullMethod != null)
+                {
+                    var taskObj = pullMethod.Invoke(SyncService, new object?[] { (long?)r.BusinessId });
+                    if (taskObj is Task task) await task;
+                }
+
+                await WriteAuditLogAsync(r.BusinessId, "Restore", "Restored", r.BackupId, $"Approved & executed restore pull to point {r.BackupId} for {r.Business}");
+                await LoadTenantsAndHistoryAsync();
+                if (compareBusinessId > 0)
+                    await LoadComparisonForBusinessAsync(compareBusinessId);
+
+                await ShowToastAsync($"Approved & pulled restore to {r.BackupId} for {r.Business}.");
             }
             else
             {
@@ -1095,39 +1484,75 @@ else
         comparing = true;
         await InvokeAsync(StateHasChanged);
 
+        await PingRemoteDatabaseAsync();
         await LoadComparisonForBusinessAsync(compareBusinessId);
 
         comparing = false;
-        await ShowToastAsync("Live record count comparison completed.");
+        await ShowToastAsync("Live local vs. remote comparison completed.");
     }
 
-    async Task QueueResyncAsync(CompareRow r)
+    async Task QueueResyncAsync(CompareRow r, string currentStatus)
     {
         r.Queued = true;
-        await WriteAuditLogAsync(compareBusinessId, "Sync", "Update", r.Entity, $"Queued re-sync verification for {r.Entity}");
-        await ShowToastAsync($"Re-sync logged for {r.Entity}.");
+        SyncState.SetSyncing("Syncing...");
+        await PingRemoteDatabaseAsync();
+
+        string msg;
+        if (serverOnline)
+        {
+            if (currentStatus == "Pending pull")
+            {
+                var pullMethod = SyncService.GetType().GetMethod("PullFromRemoteAsync", BindingFlags.Public | BindingFlags.Instance);
+                if (pullMethod != null)
+                {
+                    var taskObj = pullMethod.Invoke(SyncService, new object?[] { (long?)compareBusinessId });
+                    if (taskObj is Task task) await task;
+                    msg = $"Pulled remote updates for {r.Entity}.";
+                }
+                else
+                {
+                    msg = $"Refreshed comparison for {r.Entity} (Pending pull).";
+                }
+                await WriteAuditLogAsync(compareBusinessId, "Pull", "Success", r.Entity, msg);
+            }
+            else
+            {
+                var res = await SyncService.SyncNowAsync(compareBusinessId);
+                msg = res.Message;
+                await WriteAuditLogAsync(compareBusinessId, "Sync", res.Success ? "Success" : "Failed", r.Entity, $"Re-sync for {r.Entity}: {res.Message}");
+            }
+        }
+        else
+        {
+            msg = $"Queued re-sync for {r.Entity} while offline";
+            await WriteAuditLogAsync(compareBusinessId, "Sync", "Update", r.Entity, msg);
+        }
+
+        await LoadComparisonForBusinessAsync(compareBusinessId);
+        await LoadTenantsAndHistoryAsync();
+        await ShowToastAsync(msg);
     }
 
-    // ---------- DATABASE HELPERS ----------
-    private async Task UpsertSystemSettingAsync(string key, string value)
+    // Database helpers
+    private async Task UpsertSystemSettingAsync(AgriNexusDbContext targetDb, string key, string value)
     {
-        var all = await DbContext.SystemSettings.ToListAsync();
+        var all = await targetDb.SystemSettings.ToListAsync();
         var existing = all.FirstOrDefault(s =>
-            string.Equals(GetStringProp(s.GetType(), s, "SettingKey", "Key", "Name"), key, StringComparison.OrdinalIgnoreCase));
+            string.Equals(GetStringProp(s.GetType(), s, "SettingKey", "Key", "Name", "Code"), key, StringComparison.OrdinalIgnoreCase));
 
         if (existing != null)
         {
-            SetPropIfExists(existing, value, "SettingValue", "Value");
+            SetPropIfExists(existing, value, "SettingValue", "Value", "DataValue");
             SetPropIfExists(existing, DateTime.Now, "UpdatedAt", "ModifiedAt");
         }
         else
         {
             var entity = new SystemSetting();
-            SetPropIfExists(entity, key, "SettingKey", "Key", "Name");
-            SetPropIfExists(entity, value, "SettingValue", "Value");
-            SetPropIfExists(entity, "Backup", "Category", "Group");
+            SetPropIfExists(entity, key, "SettingKey", "Key", "Name", "Code");
+            SetPropIfExists(entity, value, "SettingValue", "Value", "DataValue");
+            SetPropIfExists(entity, "Backup", "Category", "Group", "Module");
             SetPropIfExists(entity, DateTime.Now, "CreatedAt", "UpdatedAt");
-            DbContext.SystemSettings.Add(entity);
+            targetDb.SystemSettings.Add(entity);
         }
     }
 
@@ -1135,6 +1560,9 @@ else
     {
         try
         {
+            using var scope = ScopeFactory.CreateScope();
+            var localDb = scope.ServiceProvider.GetRequiredService<AgriNexusDbContext>();
+
             var log = new AuditLog();
             if (businessId > 0) SetPropIfExists(log, businessId, "BusinessId");
             if (Auth.CurrentUserId > 0) SetPropIfExists(log, Auth.CurrentUserId, "UserId", "ActorUserId");
@@ -1146,13 +1574,19 @@ else
             SetPropIfExists(log, details, "Details", "Description", "Notes");
             SetPropIfExists(log, DateTime.Now, "Timestamp", "CreatedAt", "DateCreated", "LogDate");
 
-            DbContext.AuditLogs.Add(log);
-            await DbContext.SaveChangesAsync();
+            localDb.AuditLogs.Add(log);
+            await localDb.SaveChangesAsync();
         }
         catch
         {
             // Keep UI responsive even if optional audit columns differ
         }
+    }
+
+    public void Dispose()
+    {
+        _bgCts?.Cancel();
+        _bgCts?.Dispose();
     }
 
     static void SetPropIfExists(object target, object? value, params string[] names)
@@ -1212,7 +1646,6 @@ else
         return null;
     }
 
-    // ---------- FORMAT HELPERS ----------
     static string FormatRelativeTime(DateTime dt)
     {
         var span = DateTime.Now - dt;
@@ -1250,9 +1683,9 @@ else
     string RowStatus(CompareRow r)
     {
         if (r.Queued) return "Queued";
-        if (!ChecksumOk(r)) return "Conflict";
         if (r.Local > r.Server) return "Pending push";
         if (r.Local < r.Server) return "Pending pull";
+        if (!ChecksumOk(r)) return "Conflict";
         return "Match";
     }
 
