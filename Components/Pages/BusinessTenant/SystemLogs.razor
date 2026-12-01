@@ -43,8 +43,20 @@
             </select>
             <i class="bi bi-chevron-down sl-filter-caret"></i>
         </div>
+
+        <button type="button" class="btn-outline shadow-sm" @onclick="OpenRestoreModal">
+            <i class="bi bi-clock-history text-success"></i> Request restore
+        </button>
     </div>
 </div>
+
+@if (!string.IsNullOrEmpty(statusBanner))
+{
+    <div class="alert alert-success py-2 px-3 small mb-3 d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-check-circle-fill me-1"></i>@statusBanner</span>
+        <button type="button" class="btn-close btn-sm" @onclick="() => statusBanner = string.Empty" aria-label="Close"></button>
+    </div>
+}
 
 <!-- TOOLBAR -->
 <div class="toolbar mb-3">
@@ -149,6 +161,55 @@ else
     </div>
 }
 
+@if (showRestoreModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(10, 43, 29, 0.45);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold" style="color: #0A2B1D;">
+                        <i class="bi bi-clock-history text-success me-2"></i>Request Data Restore
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="CloseRestoreModal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small mb-3">
+                        Submit a rollback request to Super Admin for <strong>@BusinessName</strong>.
+                    </p>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small">Backup Point / Target Reference</label>
+                        <input type="text" class="form-control" placeholder="e.g., BKP-101 or Nov 30, 2026" @bind="restoreBackupPoint" />
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small">Reason for Restore</label>
+                        <textarea class="form-control" rows="3" placeholder="Explain why a backup restore is needed..." @bind="restoreReason"></textarea>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(restoreError))
+                    {
+                        <div class="text-danger small mt-2">@restoreError</div>
+                    }
+                </div>
+                <div class="modal-footer border-top d-flex justify-content-end gap-2 px-4 py-3">
+                    <button type="button" class="btn btn-light border px-3 py-2 fw-semibold"
+                            style="border-radius: 10px;"
+                            @onclick="CloseRestoreModal" disabled="@submittingRestore">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn px-4 py-2 fw-semibold text-white shadow-sm d-inline-flex align-items-center gap-2"
+                            style="background: linear-gradient(135deg, #0D3B26 0%, #1B5E34 100%); border: none; border-radius: 10px;"
+                            @onclick="SubmitRestoreRequestAsync" disabled="@submittingRestore">
+                        <i class="bi bi-check-circle"></i>
+                        <span>@(submittingRestore ? "Submitting…" : "Submit request")</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     record LogEntry(DateTime When, long BranchId, string Actor, string Role, string Action, string Module, string Record, string Details);
 
@@ -164,6 +225,14 @@ else
 
     string BusinessName = "AgriNexus";
     string ActiveBranch = "All Branches";
+    string statusBanner = "";
+
+    // Restore Request Modal state
+    bool showRestoreModal;
+    bool submittingRestore;
+    string restoreBackupPoint = "Latest";
+    string restoreReason = "";
+    string restoreError = "";
 
     List<Branch> businessBranches = new();
     List<User> businessUsers = new();
@@ -192,6 +261,89 @@ else
         finally
         {
             isLoading = false;
+        }
+    }
+
+    void OpenRestoreModal()
+    {
+        restoreBackupPoint = "Latest";
+        restoreReason = "";
+        restoreError = "";
+        showRestoreModal = true;
+    }
+
+    void CloseRestoreModal()
+    {
+        if (submittingRestore) return;
+        showRestoreModal = false;
+    }
+
+    async Task SubmitRestoreRequestAsync()
+    {
+        if (string.IsNullOrWhiteSpace(restoreReason))
+        {
+            restoreError = "Please provide a reason for the restore request.";
+            return;
+        }
+
+        submittingRestore = true;
+        restoreError = "";
+
+        try
+        {
+            var actorName = !string.IsNullOrWhiteSpace(Auth.CurrentUserName)
+                ? Auth.CurrentUserName.Trim()
+                : (businessUsers.FirstOrDefault() is { } u ? FormatUserName(u) : "Tenant Admin");
+
+            var log = new AuditLog();
+            if (currentBusinessId > 0) SetPropIfExists(log, currentBusinessId, "BusinessId");
+            if (EffectiveBranchId.HasValue) SetPropIfExists(log, EffectiveBranchId.Value, "BranchId");
+            if (Auth.CurrentUserId > 0) SetPropIfExists(log, Auth.CurrentUserId, "UserId", "ActorUserId");
+            SetPropIfExists(log, actorName, "ActorName", "UserName", "CreatedByName");
+            SetPropIfExists(log, "TenantAdmin", "Role", "UserRole", "ActorRole");
+            SetPropIfExists(log, "RestoreRequest", "Module", "EntityName", "Category");
+            SetPropIfExists(log, "Pending", "Action", "ActionType", "EventType");
+            SetPropIfExists(log, string.IsNullOrWhiteSpace(restoreBackupPoint) ? "Latest" : restoreBackupPoint.Trim(), "Record", "ReferenceNo", "EntityId");
+            SetPropIfExists(log, restoreReason.Trim(), "Details", "Description", "Notes");
+            SetPropIfExists(log, DateTime.Now, "Timestamp", "CreatedAt", "DateCreated", "LogDate");
+
+            DbContext.AuditLogs.Add(log);
+            await DbContext.SaveChangesAsync();
+
+            showRestoreModal = false;
+            statusBanner = "Restore request submitted to Super Admin.";
+            await LoadSystemLogsAsync();
+        }
+        catch (Exception ex)
+        {
+            restoreError = $"Unable to submit request: {ex.Message}";
+        }
+        finally
+        {
+            submittingRestore = false;
+        }
+    }
+
+    static void SetPropIfExists(object target, object? value, params string[] names)
+    {
+        if (value == null) return;
+        var t = target.GetType();
+        foreach (var n in names)
+        {
+            var p = t.GetProperty(n, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (p != null && p.CanWrite)
+            {
+                var targetType = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+                try
+                {
+                    var converted = targetType == value.GetType()
+                        ? value
+                        : Convert.ChangeType(value, targetType, Inv);
+                    p.SetValue(target, converted);
+                    return;
+                }
+                catch { }
+            }
         }
     }
 
