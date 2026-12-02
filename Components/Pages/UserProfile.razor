@@ -3,6 +3,7 @@
 @inject AgriNexus.Services.AuthService Auth
 @inject AgriNexus.DataLayer.AgriNexusDbContext DbContext
 @inject NavigationManager NavManager
+@inject AgriNexus.Services.SyncStateService SyncState
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.AspNetCore.Components.Forms
 @using AgriNexus.DataLayer.Models
@@ -62,7 +63,7 @@
                             </label>
                             @if (!string.IsNullOrEmpty(profileImagePreview))
                             {
-                                <button type="button" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold text-danger" style="font-size: 0.75rem;" @onclick="RemovePhoto">
+                                <button type="button" class="btn btn-sm btn-light border rounded-pill px-3 fw-semibold text-danger" style="font-size: 0.75rem;" @onclick="OpenRemovePhotoModal" title="Remove Profile Photo">
                                     <i class="bi bi-trash3"></i>
                                 </button>
                             }
@@ -140,6 +141,12 @@
                                 <i class="bi bi-check-circle-fill me-2 text-success"></i> @profileSuccess
                             </div>
                         }
+                        @if (!string.IsNullOrEmpty(profileInfo))
+                        {
+                            <div class="alert border-0 p-3 small rounded-3 mb-4" style="background-color: #F0F9FF; color: #075985; border-left: 4px solid #0284C7 !important;">
+                                <i class="bi bi-info-circle-fill me-2 text-info"></i> @profileInfo
+                            </div>
+                        }
                         @if (!string.IsNullOrEmpty(profileError))
                         {
                             <div class="alert alert-danger border-0 p-3 small rounded-3 mb-4">
@@ -188,7 +195,7 @@
 
                         <div class="d-flex justify-content-end mt-4 pt-2">
                             <button type="button" class="btn btn-agrinexus-primary px-4 py-2 fw-bold rounded-3 shadow-sm"
-                                    @onclick="SaveProfileAsync" disabled="@isSavingProfile">
+                                    @onclick="OpenSaveConfirmModal" disabled="@isSavingProfile">
                                 @if (isSavingProfile)
                                 {
                                     <span class="spinner-border spinner-border-sm me-2"></span>
@@ -236,16 +243,16 @@
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label fw-bold small text-muted">New Password</label>
-                                <input type="password" class="form-control profile-input" placeholder="••••••••" @bind="newPassword" />
+                                <input type="password" class="form-control profile-input" placeholder="Min. 12 characters" @bind="newPassword" />
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label fw-bold small text-muted">Confirm New Password</label>
-                                <input type="password" class="form-control profile-input" placeholder="••••••••" @bind="confirmNewPassword" />
+                                <input type="password" class="form-control profile-input" placeholder="Min. 12 characters" @bind="confirmNewPassword" />
                             </div>
                         </div>
 
                         <div class="d-flex justify-content-end mt-4 pt-2">
-                            <button type="button" class="btn btn-outline-success fw-bold px-4 py-2 rounded-3"
+                            <button type="button" class="btn btn-agrinexus-primary fw-bold px-4 py-2 rounded-3 shadow-sm"
                                     @onclick="ChangePasswordAsync" disabled="@isSavingPassword">
                                 @if (isSavingPassword)
                                 {
@@ -266,14 +273,124 @@
     }
 </div>
 
+<!-- CONFIRMATION MODAL FOR REMOVING PHOTO -->
+@if (showRemovePhotoModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(10, 43, 29, 0.45); z-index: 1055;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-0 pb-2 px-4 pt-4">
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; background-color: #FEF2F2; color: #DC2626;">
+                            <i class="bi bi-trash3-fill"></i>
+                        </div>
+                        <h5 class="modal-title fw-bold mb-0" style="color: #0A2B1D;">Remove Profile Photo</h5>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="CloseRemovePhotoModal" disabled="@isRemovingPhoto"></button>
+                </div>
+                <div class="modal-body px-4 py-3">
+                    <p class="text-muted small mb-0">
+                        Are you sure you want to remove your profile photo? Your account will revert to your initials and default header icon.
+                    </p>
+                </div>
+                <div class="modal-footer border-0 pt-2 px-4 pb-4 d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-light border fw-semibold px-4 rounded-3" @onclick="CloseRemovePhotoModal" disabled="@isRemovingPhoto">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-danger fw-bold px-4 rounded-3 shadow-sm" @onclick="ConfirmRemovePhotoAsync" disabled="@isRemovingPhoto">
+                        @if (isRemovingPhoto)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"></span>
+                            <span>Removing...</span>
+                        }
+                        else
+                        {
+                            <span><i class="bi bi-trash3 me-1"></i>Remove Photo</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- CONFIRMATION MODAL FOR PERSONAL INFORMATION -->
+@if (showConfirmSaveModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(10, 43, 29, 0.45); z-index: 1055;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 rounded-4 shadow-lg">
+                <div class="modal-header border-0 pb-2 px-4 pt-4">
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="section-icon">
+                            <i class="bi bi-question-circle-fill"></i>
+                        </div>
+                        <h5 class="modal-title fw-bold mb-0" style="color: #0A2B1D;">Confirm Profile Update</h5>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="CloseSaveConfirmModal" disabled="@isSavingProfile"></button>
+                </div>
+                <div class="modal-body px-4 py-3">
+                    <p class="text-muted small mb-3">Are you sure you want to save these changes to your profile?</p>
+                    <div class="p-3 rounded-3 small" style="background-color: #F4F8F6; border: 1px solid #DCE8E1;">
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Full Name:</span>
+                            <span class="fw-bold text-dark">@fName.Trim() @(string.IsNullOrWhiteSpace(mName) ? "" : mName.Trim() + " ")@lName.Trim()</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Email:</span>
+                            <span class="fw-semibold text-dark">@email.Trim()</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Contact No.:</span>
+                            <span class="fw-semibold text-dark">@(string.IsNullOrWhiteSpace(contactNumber) ? "Not set" : contactNumber.Trim())</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Profile Photo:</span>
+                            <span class="fw-semibold @(profileImagePreview != origPhoto ? "text-success" : "text-dark")">
+                                @(profileImagePreview != origPhoto ? (string.IsNullOrEmpty(profileImagePreview) ? "Removed" : "Updated") : "Unchanged")
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-2 px-4 pb-4 d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-light border fw-semibold px-4 rounded-3" @onclick="CloseSaveConfirmModal" disabled="@isSavingProfile">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-agrinexus-primary fw-bold px-4 rounded-3 shadow-sm" @onclick="ConfirmAndSaveProfileAsync" disabled="@isSavingProfile">
+                        @if (isSavingProfile)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"></span>
+                            <span>Saving...</span>
+                        }
+                        else
+                        {
+                            <span><i class="bi bi-check2-circle me-1"></i>Confirm &amp; Save</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private User? currentUser;
     private string? assignedBranchName;
     private bool isLoading = true;
 
+    // Original values to detect actual changes
+    private string origFName = "";
+    private string origMName = "";
+    private string origLName = "";
+    private string origEmail = "";
+    private string origContact = "";
+    private string? origPhoto;
+
     // Profile Photo State
     private string? profileImagePreview;
     private string imageError = "";
+    private bool showRemovePhotoModal = false;
+    private bool isRemovingPhoto = false;
 
     // Personal Info Fields
     private string fName = "";
@@ -282,7 +399,9 @@
     private string email = "";
     private string contactNumber = "";
     private bool isSavingProfile = false;
+    private bool showConfirmSaveModal = false;
     private string profileSuccess = "";
+    private string profileInfo = "";
     private string profileError = "";
 
     // Password Fields
@@ -333,6 +452,8 @@
             contactNumber = currentUser.ContactNumber ?? "";
             profileImagePreview = currentUser.ProfileImage;
 
+            CaptureOriginalValues();
+
             if (currentUser.BranchId != null)
             {
                 var branch = await DbContext.Branches.FindAsync(currentUser.BranchId);
@@ -341,6 +462,26 @@
         }
 
         isLoading = false;
+    }
+
+    private void CaptureOriginalValues()
+    {
+        origFName = fName.Trim();
+        origMName = mName.Trim();
+        origLName = lName.Trim();
+        origEmail = email.Trim();
+        origContact = contactNumber.Trim();
+        origPhoto = profileImagePreview;
+    }
+
+    private bool HasProfileChanges()
+    {
+        return !string.Equals(origFName, fName.Trim(), StringComparison.Ordinal)
+            || !string.Equals(origMName, mName.Trim(), StringComparison.Ordinal)
+            || !string.Equals(origLName, lName.Trim(), StringComparison.Ordinal)
+            || !string.Equals(origEmail, email.Trim(), StringComparison.Ordinal)
+            || !string.Equals(origContact, contactNumber.Trim(), StringComparison.Ordinal)
+            || !string.Equals(origPhoto, profileImagePreview, StringComparison.Ordinal);
     }
 
     private string GetInitials()
@@ -354,6 +495,9 @@
     private async Task HandleImageUploadAsync(InputFileChangeEventArgs e)
     {
         imageError = "";
+        profileSuccess = "";
+        profileInfo = "";
+
         var file = e.File;
         if (file == null) return;
 
@@ -380,17 +524,64 @@
         }
     }
 
-    private void RemovePhoto()
+    private void OpenRemovePhotoModal()
     {
-        profileImagePreview = null;
         imageError = "";
+        profileSuccess = "";
+        profileInfo = "";
+        profileError = "";
+        showRemovePhotoModal = true;
+    }
+
+    private void CloseRemovePhotoModal()
+    {
+        if (!isRemovingPhoto)
+        {
+            showRemovePhotoModal = false;
+        }
+    }
+
+    private async Task ConfirmRemovePhotoAsync()
+    {
+        if (currentUser == null) return;
+
+        isRemovingPhoto = true;
+        imageError = "";
+        profileError = "";
+        profileInfo = "";
+        profileSuccess = "";
+
+        try
+        {
+            profileImagePreview = null;
+            currentUser.ProfileImage = null;
+
+            DbContext.Users.Update(currentUser);
+            DbContext.Entry(currentUser).Property(u => u.ProfileImage).IsModified = true;
+            await DbContext.SaveChangesAsync();
+
+            CaptureOriginalValues();
+            Auth.Login(currentUser);
+            SyncState.SetSynced(SyncState.StatusText);
+
+            showRemovePhotoModal = false;
+            profileSuccess = "Profile photo removed successfully.";
+        }
+        catch (Exception ex)
+        {
+            showRemovePhotoModal = false;
+            profileError = "Failed to remove photo: " + (ex.InnerException?.Message ?? ex.Message);
+        }
+        finally
+        {
+            isRemovingPhoto = false;
+        }
     }
 
     private void FormatContactNumber()
     {
         if (string.IsNullOrEmpty(contactNumber)) return;
 
-        // 1. Extract digits only (strip letters and symbols)
         var digits = new string(contactNumber.Where(char.IsDigit).ToArray());
 
         if (string.IsNullOrEmpty(digits))
@@ -399,7 +590,6 @@
             return;
         }
 
-        // 2. Smart prefix handling (+63 / 63 or 9 -> 09)
         if (digits.StartsWith("63") && digits.Length > 2)
         {
             digits = "0" + digits.Substring(2);
@@ -409,13 +599,11 @@
             digits = "0" + digits;
         }
 
-        // 3. Limit to 11 digits
         if (digits.Length > 11)
         {
             digits = digits.Substring(0, 11);
         }
 
-        // 4. Auto-format to "09XX XXX XXXX"
         if (digits.Length > 7)
         {
             contactNumber = $"{digits.Substring(0, 4)} {digits.Substring(4, 3)} {digits.Substring(7)}";
@@ -430,9 +618,10 @@
         }
     }
 
-    private async Task SaveProfileAsync()
+    private void OpenSaveConfirmModal()
     {
         profileSuccess = "";
+        profileInfo = "";
         profileError = "";
 
         if (currentUser == null) return;
@@ -453,15 +642,45 @@
             }
         }
 
+        if (!HasProfileChanges())
+        {
+            profileInfo = "No changes detected to save.";
+            return;
+        }
+
+        showConfirmSaveModal = true;
+    }
+
+    private void CloseSaveConfirmModal()
+    {
+        if (!isSavingProfile)
+        {
+            showConfirmSaveModal = false;
+        }
+    }
+
+    private async Task ConfirmAndSaveProfileAsync()
+    {
+        if (currentUser == null) return;
+
         isSavingProfile = true;
+        profileError = "";
+        profileSuccess = "";
+        profileInfo = "";
 
         try
         {
-            if (!string.Equals(currentUser.Email, email.Trim(), StringComparison.OrdinalIgnoreCase))
+            var cleanEmail = email.Trim();
+
+            if (!string.Equals(currentUser.Email, cleanEmail, StringComparison.OrdinalIgnoreCase))
             {
-                bool emailTaken = await DbContext.Users.AnyAsync(u => u.Email == email.Trim() && u.UserId != currentUser.UserId);
+                bool emailTaken = await DbContext.Users
+                    .AsNoTracking()
+                    .AnyAsync(u => u.Email == cleanEmail && u.UserId != currentUser.UserId);
+
                 if (emailTaken)
                 {
+                    showConfirmSaveModal = false;
                     profileError = "That email address is already used by another account.";
                     return;
                 }
@@ -470,19 +689,24 @@
             currentUser.FName = fName.Trim();
             currentUser.MName = mName.Trim();
             currentUser.LName = lName.Trim();
-            currentUser.Email = email.Trim();
+            currentUser.Email = cleanEmail;
             currentUser.ContactNumber = contactNumber.Trim();
             currentUser.ProfileImage = profileImagePreview;
 
             DbContext.Users.Update(currentUser);
+            DbContext.Entry(currentUser).Property(u => u.ProfileImage).IsModified = true;
             await DbContext.SaveChangesAsync();
 
+            CaptureOriginalValues();
             Auth.Login(currentUser);
+            SyncState.SetSynced(SyncState.StatusText);
+            showConfirmSaveModal = false;
             profileSuccess = "Your profile and photo have been updated successfully.";
         }
         catch (Exception ex)
         {
-            profileError = "Failed to update profile: " + ex.Message;
+            showConfirmSaveModal = false;
+            profileError = "Failed to update profile: " + (ex.InnerException?.Message ?? ex.Message);
         }
         finally
         {
@@ -509,9 +733,9 @@
             return;
         }
 
-        if (newPassword.Length < 6)
+        if (newPassword.Length < 12)
         {
-            passwordError = "New password must be at least 6 characters long.";
+            passwordError = "New password must be at least 12 characters long.";
             return;
         }
 

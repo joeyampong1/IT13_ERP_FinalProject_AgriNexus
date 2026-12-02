@@ -157,14 +157,14 @@
                                 <label class="form-label fw-bold small text-muted">Password</label>
                                 <div class="input-group modern-input">
                                     <span class="input-group-text"><i class="bi bi-lock"></i></span>
-                                    <input type="password" class="form-control" placeholder="••••••••" @bind="RegState.Password" />
+                                    <input type="password" class="form-control" placeholder="Min. 12 characters" @bind="RegState.Password" />
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label fw-bold small text-muted">Confirm Password</label>
                                 <div class="input-group modern-input">
                                     <span class="input-group-text"><i class="bi bi-lock-fill"></i></span>
-                                    <input type="password" class="form-control" placeholder="••••••••" @bind="confirmPassword" />
+                                    <input type="password" class="form-control" placeholder="Min. 12 characters" @bind="confirmPassword" />
                                 </div>
                             </div>
                         </div>
@@ -258,6 +258,12 @@
             return;
         }
 
+        if (RegState.Password.Length < 12)
+        {
+            errorMessage = "Password must be at least 12 characters long.";
+            return;
+        }
+
         isProcessing = true;
 
         try
@@ -311,6 +317,12 @@
         if (!RegState.HasSelectedPlan)
         {
             errorMessage = "Please select a subscription plan first.";
+            return;
+        }
+
+        if (RegState.Password.Length < 12)
+        {
+            errorMessage = "Password must be at least 12 characters long.";
             return;
         }
 

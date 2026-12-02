@@ -73,8 +73,6 @@
 @if (activeTab == "items")
 {
     <div class="toolbar mb-3 d-flex flex-wrap align-items-center gap-3">
-
-        <!-- ACTIVE / ARCHIVED TABS (Branches.razor btn-group style) -->
         <div class="btn-group shadow-sm" role="group" aria-label="View Tabs">
             <input type="radio" class="btn-check" name="inventoryViewTabs" id="tabInvActive" autocomplete="off"
                    checked="@(!showArchived)" @onchange="() => ToggleArchiveTab(false)">
@@ -89,7 +87,6 @@
             </label>
         </div>
 
-        <!-- SEARCH BOX -->
         <div class="search-box">
             <i class="bi bi-search"></i>
             <input type="text" placeholder="Search items..."
@@ -110,233 +107,306 @@
         }
     </div>
 
-    // Table layout
-        <div class="panel shadow-sm bg-white d-flex flex-column" style="border-radius: 16px; border: 1px solid #E2ECE6; max-height: calc(100vh - 340px); overflow: hidden;">
-            <div class="table-responsive" style="flex-grow: 1; overflow-y: auto;">
-                <table class="table table-hover align-middle mb-0 biz-table" style="width: 100%;">
-                    <thead style="position: sticky; top: 0; z-index: 1; background-color: #F7FAF8;">
-                        <tr>
-                            <th class="text-muted small fw-bold text-uppercase py-3 px-4">Item</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Category</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">On hand</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Stock<br />level</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Reorder<br />at</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Unit cost</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Stock<br />value</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Supplier</th>
-                            <th class="py-3"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var i in PaginatedItems)
-                        {
-                            <tr style="cursor: pointer;" @onclick="() => OpenDetails(i)">
-                                <td class="px-4">
-                                    <div class="d-flex align-items-center gap-3">
-                                        @if (!string.IsNullOrWhiteSpace(i.ImageUrl))
-                                        {
-                                            <img src="@i.ImageUrl" alt="@i.ItemName"
-                                                 style="width: 38px; height: 38px; object-fit: cover; border-radius: 10px; border: 1px solid #C6DFCE; flex-shrink: 0;" />
-                                        }
-                                        else
-                                        {
-                                            <div class="branch-avatar">
-                                                <i class="bi bi-box-seam"></i>
-                                            </div>
-                                        }
-                                        <div>
-                                            <div class="fw-bold" style="color: #0A2B1D;">@i.ItemName</div>
-                                            <div class="text-muted small mt-1">
-                                                <span class="fw-semibold" style="color: #1B5E34;">@i.ItemCode</span>
-                                                @(string.IsNullOrWhiteSpace(i.StorageLocation) ? "" : " · " + i.StorageLocation)
-                                            </div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="text-dark fw-medium">@Cap(i.Category)</td>
-                                <td class="text-nowrap fw-semibold text-dark">@Qty(i.QuantityOnHand) @i.Unit</td>
-                                <td>
-                                    @if (i.IsArchived)
+    <div class="panel shadow-sm bg-white d-flex flex-column" style="border-radius: 16px; border: 1px solid #E2ECE6; max-height: calc(100vh - 340px); overflow: hidden;">
+        <div class="table-responsive" style="flex-grow: 1; overflow-y: auto;">
+            <table class="table table-hover align-middle mb-0 biz-table" style="width: 100%;">
+                <thead style="position: sticky; top: 0; z-index: 1; background-color: #F7FAF8;">
+                    <tr>
+                        <th class="text-muted small fw-bold text-uppercase py-3 px-4">Item</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Category</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">On hand</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Stock<br />level</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Reorder<br />at</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Unit cost</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Stock<br />value</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Supplier</th>
+                        <th class="py-3"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var i in PaginatedItems)
+                    {
+                        <tr style="cursor: pointer;" @onclick="() => OpenDetails(i)">
+                            <td class="px-4">
+                                <div class="d-flex align-items-center gap-3">
+                                    @if (!string.IsNullOrWhiteSpace(i.ImageUrl))
                                     {
-                                        <span class="pill pill-earth">
-                                            <i class="bi bi-archive me-1"></i>Archived
-                                        </span>
+                                        <img src="@i.ImageUrl" alt="@i.ItemName"
+                                             style="width: 38px; height: 38px; object-fit: cover; border-radius: 10px; border: 1px solid #C6DFCE; flex-shrink: 0;" />
                                     }
                                     else
                                     {
-                                        <span class="pill @(IsLow(i) ? "pill-earth" : "pill-forest")">
-                                            <i class="bi @(IsLow(i) ? "bi-exclamation-circle" : "bi-check-circle") me-1"></i>@(IsLow(i) ? "Low Stock" : "Active")
-                                        </span>
+                                        <div class="branch-avatar">
+                                            <i class="bi bi-box-seam"></i>
+                                        </div>
                                     }
-                                </td>
-                                <td class="text-muted fw-medium">@(i.ReorderLevel > 0 ? Qty(i.ReorderLevel) : "—")</td>
-                                <td class="text-nowrap text-dark fw-medium">@Peso(i.UnitCost)</td>
-                                <td class="text-nowrap text-dark fw-semibold">@Peso(i.QuantityOnHand * i.UnitCost)</td>
-                                <td class="text-dark fw-medium">@SupplierNameOf(i)</td>
-                                <td class="text-end px-4 action-cell">
-                                    <button type="button" class="btn-dots"
-                                            @onclick="(e) => ToggleMenuAsync(e, i.ItemId)"
-                                            @onclick:stopPropagation="true" aria-label="Actions">
-                                        <i class="bi bi-three-dots"></i>
-                                    </button>
-                                </td>
-                            </tr>
-                        }
-                        @if (Filtered.Count == 0)
-                        {
-                            <tr>
-                                <td colspan="9" class="text-center text-muted py-5">
-                                    <i class="bi bi-inbox fs-3 d-block mb-2 opacity-50"></i>
-                                    @(showArchived ? "No archived items found." : "No items found.")
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-
-            @if (Filtered.Count > 0)
-            {
-                <div class="d-flex flex-wrap justify-content-between align-items-center p-3 border-top bg-white" style="flex-shrink: 0; border-color: #E2ECE6 !important; border-radius: 0 0 16px 16px;">
-                    <div class="text-muted small mb-2 mb-md-0">
-                        Showing <span class="fw-bold" style="color: #0A2B1D;">@StartItem</span> - <span class="fw-bold" style="color: #0A2B1D;">@EndItem</span> of <span class="fw-bold" style="color: #0A2B1D;">@Filtered.Count</span> items
-                    </div>
-
-                    <div class="d-flex gap-1">
-                        <button class="btn btn-sm btn-light border px-3 rounded-2 fw-medium" @onclick="PreviousPage" disabled="@(currentPage == 1)">
-                            <i class="bi bi-chevron-left me-1"></i>Previous
-                        </button>
-
-                        @for (int p = 1; p <= TotalPages; p++)
-                        {
-                            var pageNumber = p;
-                            <button class="btn btn-sm px-3 rounded-2 fw-bold @(currentPage == pageNumber ? "btn-new text-white shadow-sm" : "btn-light border text-dark")"
-                                    @onclick="() => GoToPage(pageNumber)">
-                                @pageNumber
-                            </button>
-                        }
-
-                        <button class="btn btn-sm btn-light border px-3 rounded-2 fw-medium" @onclick="NextPage" disabled="@(currentPage == TotalPages)">
-                            Next<i class="bi bi-chevron-right ms-1"></i>
-                        </button>
-                    </div>
-                </div>
-            }
-        </div>
-    }
-
-    <!-- ======================= TAB 2: LOW STOCK MONITORING ======================= -->
-    @if (activeTab == "low")
-    {
-        <div class="panel shadow-sm bg-white">
-            <div class="panel-head">
-                <div class="panel-title">Low-stock monitoring</div>
-                <div class="panel-sub mb-0">Items at or below their reorder level</div>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0 biz-table">
-                    <thead style="background-color: #F7FAF8;">
-                        <tr>
-                            <th class="text-muted small fw-bold text-uppercase py-3 px-4">Item</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Category</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">On hand</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Reorder at</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Shortage</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Suggested order</th>
-                            <th class="text-muted small fw-bold text-uppercase py-3">Supplier</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var i in LowItems)
-                        {
-                            <tr style="cursor: pointer;" @onclick="() => OpenDetails(i)">
-                                <td class="px-4">
-                                    <div class="d-flex align-items-center gap-3">
-                                        @if (!string.IsNullOrWhiteSpace(i.ImageUrl))
-                                        {
-                                            <img src="@i.ImageUrl" alt="@i.ItemName"
-                                                 style="width: 38px; height: 38px; object-fit: cover; border-radius: 10px; border: 1px solid #C6DFCE; flex-shrink: 0;" />
-                                        }
-                                        else
-                                        {
-                                            <div class="branch-avatar">
-                                                <i class="bi bi-box-seam"></i>
-                                            </div>
-                                        }
-                                        <div>
-                                            <div class="fw-bold" style="color: #0A2B1D;">@i.ItemName</div>
-                                            <div class="text-muted small">@i.ItemCode</div>
+                                    <div>
+                                        <div class="fw-bold" style="color: #0A2B1D;">@i.ItemName</div>
+                                        <div class="text-muted small mt-1">
+                                            <span class="fw-semibold" style="color: #1B5E34;">@i.ItemCode</span>
+                                            @(string.IsNullOrWhiteSpace(i.StorageLocation) ? "" : " · " + i.StorageLocation)
                                         </div>
                                     </div>
-                                </td>
-                                <td>@Cap(i.Category)</td>
-                                <td class="text-nowrap fw-semibold neg">@Qty(i.QuantityOnHand) @i.Unit</td>
-                                <td class="text-nowrap">@Qty(i.ReorderLevel) @i.Unit</td>
-                                <td class="text-nowrap">@Qty(Math.Max(0, i.ReorderLevel - i.QuantityOnHand)) @i.Unit</td>
-                                <td class="text-nowrap fw-semibold">@Qty(Math.Max(0, i.ReorderLevel * 2 - i.QuantityOnHand)) @i.Unit</td>
-                                <td>@SupplierNameOf(i)</td>
-                            </tr>
-                        }
-                        @if (LowItems.Count == 0)
-                        {
-                            <tr><td colspan="7" class="text-center text-muted py-5">All items are above their reorder level.</td></tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
+                                </div>
+                            </td>
+                            <td class="text-dark fw-medium">@Cap(i.Category)</td>
+                            <td class="text-nowrap fw-semibold text-dark">@Qty(i.QuantityOnHand) @i.Unit</td>
+                            <td>
+                                @if (i.IsArchived)
+                                {
+                                    <span class="pill pill-earth">
+                                        <i class="bi bi-archive me-1"></i>Archived
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="pill @(IsLow(i) ? "pill-earth" : "pill-forest")">
+                                        <i class="bi @(IsLow(i) ? "bi-exclamation-circle" : "bi-check-circle") me-1"></i>@(IsLow(i) ? "Low Stock" : "Active")
+                                    </span>
+                                }
+                            </td>
+                            <td class="text-muted fw-medium">@(i.ReorderLevel > 0 ? Qty(i.ReorderLevel) : "—")</td>
+                            <td class="text-nowrap text-dark fw-medium">@Peso(i.UnitCost)</td>
+                            <td class="text-nowrap text-dark fw-semibold">@Peso(i.QuantityOnHand * i.UnitCost)</td>
+                            <td class="text-dark fw-medium">@SupplierNameOf(i)</td>
+                            <td class="text-end px-4 action-cell">
+                                <button type="button" class="btn-dots"
+                                        @onclick="(e) => ToggleMenuAsync(e, i.ItemId)"
+                                        @onclick:stopPropagation="true" aria-label="Actions">
+                                    <i class="bi bi-three-dots"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                    @if (Filtered.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="9" class="text-center text-muted py-5">
+                                <i class="bi bi-inbox fs-3 d-block mb-2 opacity-50"></i>
+                                @(showArchived ? "No archived items found." : "No items found.")
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
         </div>
-        <div class="text-muted small mt-2">Suggested order brings each item back to twice its reorder level.</div>
-    }
 
-<!-- ======================= TAB 3: PRODUCE STOCK ======================= -->
-@if (activeTab == "produce")
+        @if (Filtered.Count > 0)
+        {
+            <div class="d-flex flex-wrap justify-content-between align-items-center p-3 border-top bg-white" style="flex-shrink: 0; border-color: #E2ECE6 !important; border-radius: 0 0 16px 16px;">
+                <div class="text-muted small mb-2 mb-md-0">
+                    Showing <span class="fw-bold" style="color: #0A2B1D;">@StartItem</span> - <span class="fw-bold" style="color: #0A2B1D;">@EndItem</span> of <span class="fw-bold" style="color: #0A2B1D;">@Filtered.Count</span> items
+                </div>
+
+                <div class="d-flex gap-1">
+                    <button class="btn btn-sm btn-light border px-3 rounded-2 fw-medium" @onclick="PreviousPage" disabled="@(currentPage == 1)">
+                        <i class="bi bi-chevron-left me-1"></i>Previous
+                    </button>
+
+                    @for (int p = 1; p <= TotalPages; p++)
+                    {
+                        var pageNumber = p;
+                        <button class="btn btn-sm px-3 rounded-2 fw-bold @(currentPage == pageNumber ? "btn-new text-white shadow-sm" : "btn-light border text-dark")"
+                                @onclick="() => GoToPage(pageNumber)">
+                            @pageNumber
+                        </button>
+                    }
+
+                    <button class="btn btn-sm btn-light border px-3 rounded-2 fw-medium" @onclick="NextPage" disabled="@(currentPage == TotalPages)">
+                        Next<i class="bi bi-chevron-right ms-1"></i>
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<!-- ======================= TAB 2: LOW STOCK MONITORING ======================= -->
+@if (activeTab == "low")
 {
     <div class="panel shadow-sm bg-white">
         <div class="panel-head">
-            <div class="panel-title">Produce stock</div>
-            <div class="panel-sub mb-0">Harvested produce, managed as a separate inventory category</div>
+            <div class="panel-title">Low-stock monitoring</div>
+            <div class="panel-sub mb-0">Items at or below their reorder level</div>
         </div>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0 biz-table">
                 <thead style="background-color: #F7FAF8;">
                     <tr>
-                        <th class="text-muted small fw-bold text-uppercase py-3 px-4">Lot</th>
-                        <th class="text-muted small fw-bold text-uppercase py-3">Source plot</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3 px-4">Item</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Category</th>
                         <th class="text-muted small fw-bold text-uppercase py-3">On hand</th>
-                        <th class="text-muted small fw-bold text-uppercase py-3">Unit value</th>
-                        <th class="text-muted small fw-bold text-uppercase py-3">Stock value</th>
-                        <th class="text-muted small fw-bold text-uppercase py-3">Storage</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Reorder at</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Shortage</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Suggested order</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Supplier</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var i in ProduceItems)
+                    @foreach (var i in LowItems)
                     {
                         <tr style="cursor: pointer;" @onclick="() => OpenDetails(i)">
                             <td class="px-4">
-                                <div class="fw-bold" style="color: #0A2B1D;">@i.ItemName</div>
-                                <div class="text-muted small">@i.ItemCode</div>
+                                <div class="d-flex align-items-center gap-3">
+                                    @if (!string.IsNullOrWhiteSpace(i.ImageUrl))
+                                    {
+                                        <img src="@i.ImageUrl" alt="@i.ItemName"
+                                             style="width: 38px; height: 38px; object-fit: cover; border-radius: 10px; border: 1px solid #C6DFCE; flex-shrink: 0;" />
+                                    }
+                                    else
+                                    {
+                                        <div class="branch-avatar">
+                                            <i class="bi bi-box-seam"></i>
+                                        </div>
+                                    }
+                                    <div>
+                                        <div class="fw-bold" style="color: #0A2B1D;">@i.ItemName</div>
+                                        <div class="text-muted small">@i.ItemCode</div>
+                                    </div>
+                                </div>
                             </td>
-                            <td>@(string.IsNullOrWhiteSpace(i.SourcePlot) ? "—" : i.SourcePlot)</td>
-                            <td class="text-nowrap">@Qty(i.QuantityOnHand) @i.Unit</td>
-                            <td class="text-nowrap">@Peso(i.UnitCost)</td>
-                            <td class="text-nowrap">@Peso(i.QuantityOnHand * i.UnitCost)</td>
-                            <td>@(string.IsNullOrWhiteSpace(i.StorageLocation) ? "—" : i.StorageLocation)</td>
+                            <td>@Cap(i.Category)</td>
+                            <td class="text-nowrap fw-semibold neg">@Qty(i.QuantityOnHand) @i.Unit</td>
+                            <td class="text-nowrap">@Qty(i.ReorderLevel) @i.Unit</td>
+                            <td class="text-nowrap">@Qty(Math.Max(0, i.ReorderLevel - i.QuantityOnHand)) @i.Unit</td>
+                            <td class="text-nowrap fw-semibold">@Qty(Math.Max(0, i.ReorderLevel * 2 - i.QuantityOnHand)) @i.Unit</td>
+                            <td>@SupplierNameOf(i)</td>
                         </tr>
                     }
-                    @if (ProduceItems.Count == 0)
+                    @if (LowItems.Count == 0)
                     {
-                        <tr><td colspan="6" class="text-center text-muted py-5">No produce in stock.</td></tr>
+                        <tr><td colspan="7" class="text-center text-muted py-5">All items are above their reorder level.</td></tr>
                     }
                 </tbody>
-                @if (ProduceItems.Count > 0)
+            </table>
+        </div>
+    </div>
+    <div class="text-muted small mt-2">Suggested order brings each item back to twice its reorder level.</div>
+}
+
+<!-- ======================= TAB 3: PRODUCE STOCK ======================= -->
+@if (activeTab == "produce")
+{
+    <div class="toolbar mb-3 d-flex flex-wrap align-items-center gap-3">
+        <div class="btn-group shadow-sm" role="group" aria-label="Produce View Tabs">
+            <input type="radio" class="btn-check" name="produceViewTabs" id="tabProdActive" autocomplete="off"
+                   checked="@(!showProduceArchived)" @onchange="() => ToggleProduceArchiveTab(false)">
+            <label class="btn btn-outline-success fw-bold" for="tabProdActive">
+                <i class="bi bi-check-circle me-1"></i> Active
+            </label>
+
+            <input type="radio" class="btn-check" name="produceViewTabs" id="tabProdArchived" autocomplete="off"
+                   checked="@showProduceArchived" @onchange="() => ToggleProduceArchiveTab(true)">
+            <label class="btn btn-outline-secondary fw-bold" for="tabProdArchived">
+                <i class="bi bi-archive me-1"></i> Archived
+            </label>
+        </div>
+
+        <div class="search-box">
+            <i class="bi bi-search"></i>
+            <input type="text" placeholder="Search produce lots..."
+                   @bind="produceSearchText"
+                   @bind:event="oninput" />
+        </div>
+
+        <span class="badge rounded-pill px-3 py-2 fw-semibold count-label" style="background-color: #FFFFFF; color: #0A2B1D; border: 1px solid #E2ECE6;">
+            <i class="bi bi-flower2 me-1 text-success"></i>@FilteredProduceItems.Count @(FilteredProduceItems.Count == 1 ? "lot" : "lots")
+        </span>
+    </div>
+
+    <div class="panel shadow-sm bg-white d-flex flex-column" style="border-radius: 16px; border: 1px solid #E2ECE6; overflow: hidden;">
+        <div class="panel-head">
+            <div class="panel-title">Produce stock</div>
+            <div class="panel-sub mb-0">Harvested produce, managed as a separate inventory category</div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 biz-table" style="width: 100%;">
+                <thead style="background-color: #F7FAF8;">
+                    <tr>
+                        <th class="text-muted small fw-bold text-uppercase py-3 px-4">Lot</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Source plot</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">On hand</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Status</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Unit value</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Stock value</th>
+                        <th class="text-muted small fw-bold text-uppercase py-3">Storage</th>
+                        <th class="py-3"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var i in FilteredProduceItems)
+                    {
+                        <tr style="cursor: pointer;" @onclick="() => OpenDetails(i)">
+                            <td class="px-4">
+                                <div class="d-flex align-items-center gap-3">
+                                    @if (!string.IsNullOrWhiteSpace(i.ImageUrl))
+                                    {
+                                        <img src="@i.ImageUrl" alt="@i.ItemName"
+                                             style="width: 38px; height: 38px; object-fit: cover; border-radius: 10px; border: 1px solid #C6DFCE; flex-shrink: 0;" />
+                                    }
+                                    else
+                                    {
+                                        <div class="branch-avatar">
+                                            <i class="bi bi-flower2"></i>
+                                        </div>
+                                    }
+                                    <div>
+                                        <div class="fw-bold" style="color: #0A2B1D;">@i.ItemName</div>
+                                        <div class="text-muted small mt-1">
+                                            <span class="fw-semibold" style="color: #1B5E34;">@i.ItemCode</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>@(string.IsNullOrWhiteSpace(i.SourcePlot) ? "—" : i.SourcePlot)</td>
+                            <td class="text-nowrap fw-semibold text-dark">@Qty(i.QuantityOnHand) @i.Unit</td>
+                            <td>
+                                @if (i.IsArchived)
+                                {
+                                    <span class="pill pill-earth">
+                                        <i class="bi bi-archive me-1"></i>Archived
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="pill pill-forest">
+                                        <i class="bi bi-check-circle me-1"></i>Active
+                                    </span>
+                                }
+                            </td>
+                            <td class="text-nowrap">@Peso(i.UnitCost)</td>
+                            <td class="text-nowrap fw-semibold">@Peso(i.QuantityOnHand * i.UnitCost)</td>
+                            <td>@(string.IsNullOrWhiteSpace(i.StorageLocation) ? "—" : i.StorageLocation)</td>
+                            <td class="text-end px-4 action-cell">
+                                <button type="button" class="btn-dots"
+                                        @onclick="(e) => ToggleMenuAsync(e, i.ItemId)"
+                                        @onclick:stopPropagation="true" aria-label="Actions">
+                                    <i class="bi bi-three-dots"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                    @if (FilteredProduceItems.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="8" class="text-center text-muted py-5">
+                                <i class="bi bi-inbox fs-3 d-block mb-2 opacity-50"></i>
+                                @(showProduceArchived ? "No archived produce lots found." : "No produce in stock.")
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                @if (FilteredProduceItems.Count > 0)
                 {
                     <tfoot>
                         <tr>
                             <td class="fw-semibold px-4">Total</td>
                             <td></td>
-                            <td class="fw-semibold text-nowrap">@Qty(ProduceKg) kg</td>
+                            <td class="fw-semibold text-nowrap">@Qty(FilteredProduceItems.Sum(p => p.QuantityOnHand)) kg</td>
                             <td></td>
-                            <td class="fw-semibold text-nowrap">@Peso(ProduceItems.Sum(p => p.QuantityOnHand * p.UnitCost))</td>
+                            <td></td>
+                            <td class="fw-semibold text-nowrap">@Peso(FilteredProduceItems.Sum(p => p.QuantityOnHand * p.UnitCost))</td>
+                            <td></td>
                             <td></td>
                         </tr>
                     </tfoot>
@@ -414,14 +484,11 @@
                     <i class="bi bi-pencil-square text-success"></i> Edit
                 </button>
 
-                @if (!string.Equals(menuItem.ItemType, "PRODUCE", StringComparison.OrdinalIgnoreCase))
-                {
-                    <button type="button" class="action-item text-earth"
-                            @onclick="() => PromptArchive(menuItem)"
-                            @onclick:stopPropagation="true">
-                        <i class="bi bi-archive"></i> Archive
-                    </button>
-                }
+                <button type="button" class="action-item text-earth"
+                        @onclick="() => PromptArchive(menuItem)"
+                        @onclick:stopPropagation="true">
+                    <i class="bi bi-archive"></i> Archive
+                </button>
             }
             else
             {
@@ -441,8 +508,6 @@
     <div class="modal fade show d-block" style="background-color: rgba(10, 43, 29, 0.65); backdrop-filter: blur(5px); z-index: 1050;" tabindex="-1" @onclick="CloseDetailsModal">
         <div class="modal-dialog modal-dialog-centered modal-lg" @onclick:stopPropagation="true">
             <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
-
-                <!-- Header -->
                 <div class="modal-header border-0 p-4 d-flex justify-content-between align-items-center" style="background-color: #F4F7F5;">
                     <div class="d-flex align-items-center gap-3">
                         @if (!string.IsNullOrWhiteSpace(selectedItem.ImageUrl))
@@ -488,7 +553,6 @@
                 </div>
 
                 <div class="modal-body p-4" style="max-height: 70vh; overflow-y: auto;">
-                    <!-- SECTION 1: Product, Supplier & Storage Information -->
                     <div class="mb-4">
                         <h6 class="text-uppercase text-muted fw-bold mb-3 border-bottom pb-2" style="letter-spacing: 0.5px; font-size: 0.75rem;">
                             <i class="bi bi-info-circle me-2 text-success"></i>Product &amp; Storage Information
@@ -555,7 +619,6 @@
                         </div>
                     </div>
 
-                    <!-- SECTION 2: Pricing, Stock & Valuation Summary -->
                     <div class="p-4 rounded-4" style="background-color: #F7FAF8; border: 1px dashed #C6DFCE;">
                         <h6 class="text-uppercase text-muted fw-bold mb-3 border-bottom pb-2" style="letter-spacing: 0.5px; font-size: 0.75rem;">
                             <i class="bi bi-cash-coin me-2 text-success"></i>Pricing, Stock &amp; Valuation Summary
@@ -622,7 +685,6 @@
                     </div>
                 </div>
 
-                <!-- Footer -->
                 <div class="modal-footer border-0 p-4 d-flex justify-content-between" style="background-color: #F4F7F5;">
                     <button type="button" class="btn btn-light border fw-bold px-4 rounded-3 shadow-sm" @onclick="CloseDetailsModal">
                         <i class="bi bi-x-lg me-1"></i> Close
@@ -673,7 +735,6 @@
         <div class="modal-dialog modal-dialog-centered modal-lg" @onclick:stopPropagation="true">
             <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
 
-                <!-- Header -->
                 <div class="modal-header border-0 p-4" style="background-color: #F4F7F5;">
                     <div class="d-flex align-items-center gap-3">
                         <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 45px; height: 45px; background-color: #E8F3EC; color: #1B5E34;">
@@ -691,7 +752,6 @@
 
                 <div class="modal-body p-4" style="max-height: 70vh; overflow-y: auto;">
                     <form>
-                        <!-- SECTION 0: Product Image -->
                         <div class="mb-4 p-3 rounded-4 d-flex flex-wrap align-items-center gap-3" style="background-color: #F7FAF8; border: 1px dashed #C6DFCE;">
                             <div style="width: 78px; height: 78px; border-radius: 14px; background-color: #FFFFFF; border: 1px solid #E2ECE6; overflow: hidden; flex-shrink: 0;"
                                  class="d-flex align-items-center justify-content-center">
@@ -729,7 +789,6 @@
                             </div>
                         </div>
 
-                        <!-- SECTION 1: Item Identification -->
                         <div class="mb-4">
                             <h6 class="text-uppercase text-muted fw-bold mb-3 border-bottom pb-2" style="letter-spacing: 0.5px; font-size: 0.75rem;">
                                 <i class="bi bi-box-seam me-2 text-success"></i>Item Identification
@@ -741,6 +800,7 @@
                                         <span class="input-group-text bg-white"><i class="bi bi-box-seam text-success"></i></span>
                                         <input class="form-control" placeholder="e.g. Urea (46-0-0)"
                                                @bind="form.ItemName"
+                                               disabled="@IsProduce(form)"
                                                @bind:after="() => form.ItemName = CapitalizeWords(form.ItemName)" />
                                     </div>
                                     @if (showErrors && string.IsNullOrWhiteSpace(form.ItemName))
@@ -755,6 +815,7 @@
                                         <span class="input-group-text bg-white"><i class="bi bi-upc-scan text-success"></i></span>
                                         <input class="form-control fw-bold" placeholder="@NextSku(form.Category)"
                                                @bind="form.ItemCode"
+                                               disabled="@IsProduce(form)"
                                                @bind:after="() => form.ItemCode = form.ItemCode.Trim().ToUpper()" />
                                     </div>
                                     @if (showErrors && SkuTaken)
@@ -809,7 +870,6 @@
                             </div>
                         </div>
 
-                        <!-- SECTION 2: Stock & Supplier -->
                         <div class="mb-4">
                             <h6 class="text-uppercase text-muted fw-bold mb-3 border-bottom pb-2" style="letter-spacing: 0.5px; font-size: 0.75rem;">
                                 <i class="bi bi-sliders me-2 text-success"></i>Stock Levels, Cost &amp; Supplier
@@ -856,7 +916,6 @@
                             </div>
                         </div>
 
-                        <!-- SECTION 3: Storage & Notes -->
                         <div class="p-4 rounded-4" style="background-color: #F7FAF8; border: 1px dashed #C6DFCE;">
                             <h6 class="text-uppercase text-muted fw-bold mb-3 border-bottom pb-2" style="letter-spacing: 0.5px; font-size: 0.75rem;">
                                 <i class="bi bi-geo-alt me-2 text-success"></i>Storage &amp; Notes
@@ -882,7 +941,6 @@
                     </form>
                 </div>
 
-                <!-- Footer -->
                 <div class="modal-footer border-0 p-4 d-flex justify-content-end gap-2" style="background-color: #F4F7F5;">
                     <button type="button" class="btn btn-light border fw-bold px-4 rounded-3 shadow-sm" @onclick="CloseModal">Cancel</button>
                     <button type="button" class="btn-save px-5 shadow-sm" @onclick="SaveAsync" disabled="@isSaving">
@@ -954,6 +1012,8 @@
     static readonly string[] CategoryOptions = { "seeds", "fertilizer", "pesticide", "tools", "fuel", "packaging", "supplies" };
     static readonly string[] UnitOptions = { "kg", "sack", "bottle", "liter", "piece", "pair", "box" };
     const long MaxImageBytes = 3 * 1024 * 1024; // 3 MB
+    const string ProduceType = "PRODUCE";
+    const string ProduceCategory = "produce";
 
     long currentBusinessId;
     long? currentBranchId;
@@ -964,7 +1024,9 @@
 
     string activeTab = "items";
     bool showArchived = false;
+    bool showProduceArchived = false;
     string searchText = "";
+    string produceSearchText = "";
     string selectedSupplierIdStr = "";
     string toast = "";
     bool toastIsWarning = false;
@@ -978,13 +1040,11 @@
     InventoryItem form = new();
     decimal? qtyInput, reorderInput, costInput, sellingPriceInput;
 
-    // Image upload state
     IBrowserFile? selectedImageFile;
     string? imagePreviewUrl;
     string imageError = "";
     bool removeExistingImage;
 
-    // Details & Zoom state
     bool showDetailsModal;
     InventoryItem? selectedItem;
 
@@ -1042,6 +1102,12 @@
                 if (firstBiz != null) currentBusinessId = firstBiz.BusinessId;
             }
 
+            if (currentBusinessId == 0)
+            {
+                await ShowToast("No business linked to this account.", isWarning: true);
+                return;
+            }
+
             await LoadDataAsync();
         }
         catch (Exception ex)
@@ -1054,6 +1120,8 @@
     {
         try
         {
+            await SyncApprovedHarvestsAsync();
+
             var branches = await DbContext.Branches
                 .Where(b => b.BusinessId == currentBusinessId)
                 .OrderBy(b => b.BranchName)
@@ -1089,13 +1157,35 @@
     List<InventoryItem> allActiveItems => allItems.Where(i => !i.IsArchived).ToList();
 
     List<InventoryItem> SupplyItemsByStatus => allItems
-        .Where(i => !string.Equals(i.ItemType, "PRODUCE", StringComparison.OrdinalIgnoreCase)
-                 && (showArchived ? i.IsArchived : !i.IsArchived))
+        .Where(i => !IsProduce(i) && (showArchived ? i.IsArchived : !i.IsArchived))
+        .Where(BelongsToActiveBranch)
         .ToList();
 
     List<InventoryItem> ProduceItems => allActiveItems
-        .Where(i => string.Equals(i.ItemType, "PRODUCE", StringComparison.OrdinalIgnoreCase))
+        .Where(IsProduce)
+        .Where(BelongsToActiveBranch)
         .ToList();
+
+    List<InventoryItem> FilteredProduceItems
+    {
+        get
+        {
+            var baseList = allItems
+                .Where(IsProduce)
+                .Where(i => showProduceArchived ? i.IsArchived : !i.IsArchived)
+                .Where(BelongsToActiveBranch)
+                .ToList();
+
+            if (string.IsNullOrWhiteSpace(produceSearchText))
+                return baseList;
+
+            return baseList.Where(i =>
+                i.ItemName.Contains(produceSearchText, StringComparison.OrdinalIgnoreCase) ||
+                i.ItemCode.Contains(produceSearchText, StringComparison.OrdinalIgnoreCase) ||
+                (i.SourcePlot ?? "").Contains(produceSearchText, StringComparison.OrdinalIgnoreCase) ||
+                (i.StorageLocation ?? "").Contains(produceSearchText, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+    }
 
     List<InventoryItem> Filtered
     {
@@ -1113,32 +1203,49 @@
         }
     }
 
+    bool BelongsToActiveBranch(InventoryItem i)
+    {
+        if (!currentBranchId.HasValue) return true;
+        if (IsProduce(i)) return true;
+        return i.BranchId == null || i.BranchId == currentBranchId.Value;
+    }
+
     private int TotalPages => Math.Max(1, (int)Math.Ceiling((double)Filtered.Count / pageSize));
     private int StartItem => Filtered.Count == 0 ? 0 : (currentPage - 1) * pageSize + 1;
     private int EndItem => Math.Min(currentPage * pageSize, Filtered.Count);
     private IEnumerable<InventoryItem> PaginatedItems => Filtered.Skip((currentPage - 1) * pageSize).Take(pageSize);
 
+    private void GoToPage(int page) => currentPage = page;
+    private void PreviousPage() { if (currentPage > 1) currentPage--; }
+    private void NextPage() { if (currentPage < TotalPages) currentPage++; }
+    private void ResetPagination() => currentPage = 1;
+
     List<InventoryItem> LowItems => allActiveItems
+        .Where(i => !IsProduce(i))
         .Where(IsLow)
         .OrderBy(i => i.ReorderLevel == 0 ? 1 : i.QuantityOnHand / i.ReorderLevel)
         .ToList();
 
     decimal ProduceKg => ProduceItems.Sum(p => p.QuantityOnHand);
-    decimal TotalValue => allActiveItems.Sum(i => i.QuantityOnHand * i.UnitCost);
+
+    decimal TotalValue => allActiveItems
+    .Sum(i => i.QuantityOnHand * i.UnitCost);
 
     List<CatRow> CategorySummary => allActiveItems
-        .GroupBy(i => string.IsNullOrWhiteSpace(i.Category) ? "supplies" : i.Category)
-        .Select(g => new CatRow(g.Key, g.Count(), g.Count(IsLow), g.Sum(i => i.QuantityOnHand * i.UnitCost)))
-        .OrderByDescending(c => c.Value)
-        .ToList();
+    .GroupBy(i => string.IsNullOrWhiteSpace(i.Category) ? "supplies" : i.Category)
+    .Select(g => new CatRow(g.Key, g.Count(), g.Count(IsLow), g.Sum(i => i.QuantityOnHand * i.UnitCost)))
+    .OrderByDescending(c => c.Value)
+    .ToList();
 
     List<Stat> Stats => new()
     {
         new("ITEMS TRACKED", allActiveItems.Count.ToString(), ProduceItems.Count + " produce lots", "bi-box-seam", ""),
         new("STOCK VALUE", Peso(TotalValue), "", "bi-cash-coin", "stat-icon-leaf"),
-        new("LOW STOCK", allActiveItems.Count(IsLow).ToString(), "At or below reorder level", "bi-exclamation-triangle", "stat-icon-earth"),
+        new("LOW STOCK", LowItems.Count.ToString(), "At or below reorder level", "bi-exclamation-triangle", "stat-icon-earth"),
         new("PRODUCE ON HAND", Qty(ProduceKg) + " kg", "", "bi-flower2", "stat-icon-leaf"),
     };
+
+    int Share(decimal value) => TotalValue <= 0 ? 0 : (int)Math.Round(value * 100 / TotalValue);
 
     bool SkuTaken => !string.IsNullOrWhiteSpace(form.ItemCode) &&
         allItems.Any(i => i.ItemId != (editingId ?? -1) &&
@@ -1146,13 +1253,14 @@
 
     bool AnyNegative => Negative(qtyInput) || Negative(reorderInput) || Negative(costInput) || Negative(sellingPriceInput);
 
+    static bool IsProduce(InventoryItem i) =>
+        string.Equals(i.ItemType, ProduceType, StringComparison.OrdinalIgnoreCase);
+
     static bool IsLow(InventoryItem i) => !i.IsArchived && i.ReorderLevel > 0 && i.QuantityOnHand <= i.ReorderLevel;
     static bool Negative(decimal? v) => v.HasValue && v.Value < 0;
     static string Qty(decimal v) => v.ToString("#,##0.##", Inv);
     static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
     static string Cap(string? s) => string.IsNullOrWhiteSpace(s) ? "" : char.ToUpper(s[0]) + s.Substring(1);
-
-    int Share(decimal value) => TotalValue <= 0 ? 0 : (int)Math.Round(value * 100 / TotalValue);
 
     string SupplierNameOf(InventoryItem item)
     {
@@ -1166,25 +1274,6 @@
         }
 
         return "—";
-    }
-
-    private void OnCategoryChanged()
-    {
-        selectedItemIsTaxable = IsCategoryTaxable(form.Category, form.ItemType);
-    }
-
-    private static bool IsCategoryTaxable(string? category, string? itemType)
-    {
-        if (string.Equals(itemType, "PRODUCE", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        var cat = (category ?? "").Trim().ToLowerInvariant();
-        return cat switch
-        {
-            "seeds" => false,
-            "fertilizer" => false,
-            _ => true
-        };
     }
 
     string SupplierContactOf(InventoryItem item)
@@ -1218,12 +1307,17 @@
             _ => "SUP"
         };
 
-        var max = 0;
+        int max = 0;
         foreach (var i in allItems)
         {
-            var parts = (i.ItemCode ?? "").Split('-');
-            if (parts.Length == 2 && parts[0].Equals(prefix, StringComparison.OrdinalIgnoreCase) && int.TryParse(parts[1], out var n))
-                max = Math.Max(max, n);
+            if (string.IsNullOrWhiteSpace(i.ItemCode)) continue;
+            var parts = i.ItemCode.Split('-');
+            if (parts.Length == 2
+                && parts[0].Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(parts[1], out var n))
+            {
+                if (n > max) max = n;
+            }
         }
         return prefix + "-" + (max + 1).ToString("000");
     }
@@ -1233,11 +1327,6 @@
         if (string.IsNullOrWhiteSpace(input)) return input ?? "";
         return CultureInfo.CurrentCulture.TextInfo.ToTitleCase(input.ToLower().Trim());
     }
-
-    private void GoToPage(int page) => currentPage = page;
-    private void PreviousPage() { if (currentPage > 1) currentPage--; }
-    private void NextPage() { if (currentPage < TotalPages) currentPage++; }
-    private void ResetPagination() => currentPage = 1;
 
     void SetTab(string key)
     {
@@ -1254,6 +1343,13 @@
         await Task.CompletedTask;
     }
 
+    private async Task ToggleProduceArchiveTab(bool archived)
+    {
+        showProduceArchived = archived;
+        openMenuId = null;
+        await Task.CompletedTask;
+    }
+
     void GoStock() => Nav.NavigateTo("stock");
 
     private async Task ToggleMenuAsync(MouseEventArgs e, int id)
@@ -1265,7 +1361,8 @@
         }
 
         var target = allItems.FirstOrDefault(x => x.ItemId == id);
-        int itemCount = target?.IsArchived == true ? 1 : 2;
+        int itemCount = target == null ? 0 : (target.IsArchived ? 1 : 2);
+
         const double itemHeight = 42;
         const double padding = 16;
         const double menuWidth = 175;
@@ -1343,26 +1440,25 @@
         removeExistingImage = true;
     }
 
-    private async Task<string?> SaveImageFileAsync()
+    private async Task<string?> BuildImagePayloadAsync()
     {
         if (selectedImageFile == null)
             return removeExistingImage ? null : form.ImageUrl;
 
-        var uploadDir = Path.Combine(FileSystem.AppDataDirectory, "uploads", "inventory");
-        Directory.CreateDirectory(uploadDir);
+        byte[] imageBytes;
+        await using (var readStream = selectedImageFile.OpenReadStream(MaxImageBytes))
+        using (var ms = new MemoryStream())
+        {
+            await readStream.CopyToAsync(ms);
+            imageBytes = ms.ToArray();
+        }
 
         var ext = Path.GetExtension(selectedImageFile.Name).ToLowerInvariant();
-        var fileName = $"{Guid.NewGuid():N}{ext}";
-        var fullPath = Path.Combine(uploadDir, fileName);
+        var mime = ext == ".png" ? "image/png"
+                 : ext == ".webp" ? "image/webp"
+                 : "image/jpeg";
 
-        await using var fs = new FileStream(fullPath, FileMode.Create);
-        await selectedImageFile.OpenReadStream(MaxImageBytes).CopyToAsync(fs);
-
-        using var ms = new MemoryStream();
-        await using var readStream = File.OpenRead(fullPath);
-        await readStream.CopyToAsync(ms);
-        var mime = ext == ".png" ? "image/png" : ext == ".webp" ? "image/webp" : "image/jpeg";
-        return $"data:{mime};base64,{Convert.ToBase64String(ms.ToArray())}";
+        return $"data:{mime};base64,{Convert.ToBase64String(imageBytes)}";
     }
 
     void OpenNew()
@@ -1391,8 +1487,10 @@
 
     void OpenEdit(InventoryItem i)
     {
+        // Removed the IsProduce check to allow editing
         showDetailsModal = false;
         openMenuId = null;
+
         form = new InventoryItem
         {
             ItemId = i.ItemId,
@@ -1415,6 +1513,7 @@
             IsArchived = i.IsArchived,
             ImageUrl = i.ImageUrl
         };
+
         selectedSupplierIdStr = i.SupplierId?.ToString() ?? "";
         selectedItemIsTaxable = IsCategoryTaxable(i.Category, i.ItemType);
         qtyInput = i.QuantityOnHand;
@@ -1432,21 +1531,40 @@
 
     void CloseModal() => showModal = false;
 
+    private void OnCategoryChanged()
+    {
+        selectedItemIsTaxable = IsCategoryTaxable(form.Category, form.ItemType);
+    }
+
+    private static bool IsCategoryTaxable(string? category, string? itemType)
+    {
+        if (string.Equals(itemType, ProduceType, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var cat = (category ?? "").Trim().ToLowerInvariant();
+        return cat switch
+        {
+            "seeds" => false,
+            "fertilizer" => false,
+            _ => true
+        };
+    }
+
     async Task SaveAsync()
     {
         showErrors = true;
-        if (string.IsNullOrWhiteSpace(form.ItemName) || SkuTaken || AnyNegative || !string.IsNullOrEmpty(imageError)) return;
+        if (string.IsNullOrWhiteSpace(form.ItemName) || SkuTaken || AnyNegative || !string.IsNullOrEmpty(imageError))
+            return;
 
         isSaving = true;
         try
         {
-            var savedImageUrl = await SaveImageFileAsync();
+            var savedImageUrl = await BuildImagePayloadAsync();
             int? parsedSupplierId = int.TryParse(selectedSupplierIdStr, out var supId) && supId > 0 ? supId : null;
+
             var cleanName = form.ItemName.Trim();
             var cleanSku = string.IsNullOrWhiteSpace(form.ItemCode) ? NextSku(form.Category) : form.ItemCode.Trim().ToUpper();
-            var cleanCategory = string.Equals(form.ItemType, "PRODUCE", StringComparison.OrdinalIgnoreCase)
-                ? "produce"
-                : (string.IsNullOrWhiteSpace(form.Category) ? "supplies" : form.Category.Trim());
+            var cleanCategory = string.IsNullOrWhiteSpace(form.Category) ? "supplies" : form.Category.Trim();
 
             if (editingId == null)
             {
@@ -1477,25 +1595,30 @@
             else
             {
                 var existing = await DbContext.InventoryItems.FindAsync(editingId.Value);
-                if (existing != null)
+                if (existing == null)
                 {
-                    existing.ItemName = cleanName;
-                    existing.ItemCode = cleanSku;
-                    existing.Category = cleanCategory;
-                    existing.QuantityOnHand = qtyInput ?? 0;
-                    existing.ReorderLevel = reorderInput ?? 0;
-                    existing.UnitCost = costInput ?? 0;
-                    existing.SellingPrice = sellingPriceInput ?? 0;
-                    existing.Unit = string.IsNullOrWhiteSpace(form.Unit) ? "kg" : form.Unit.Trim();
-                    existing.StorageLocation = (form.StorageLocation ?? "").Trim();
-                    existing.SupplierId = parsedSupplierId;
-                    existing.Notes = (form.Notes ?? "").Trim();
-                    existing.ImageUrl = savedImageUrl;
-
-                    DbContext.InventoryItems.Update(existing);
-                    await DbContext.SaveChangesAsync();
-                    await ShowToast("Inventory item updated.");
+                    await ShowToast("Item no longer exists.", isWarning: true);
+                    return;
                 }
+
+                // Removed the guard blocking produce edits
+
+                existing.ItemName = cleanName;
+                existing.ItemCode = cleanSku;
+                existing.Category = cleanCategory;
+                existing.QuantityOnHand = qtyInput ?? 0;
+                existing.ReorderLevel = reorderInput ?? 0;
+                existing.UnitCost = costInput ?? 0;
+                existing.SellingPrice = sellingPriceInput ?? 0;
+                existing.Unit = string.IsNullOrWhiteSpace(form.Unit) ? "kg" : form.Unit.Trim();
+                existing.StorageLocation = (form.StorageLocation ?? "").Trim();
+                existing.SupplierId = parsedSupplierId;
+                existing.Notes = (form.Notes ?? "").Trim();
+                existing.ImageUrl = savedImageUrl;
+
+                DbContext.InventoryItems.Update(existing);
+                await DbContext.SaveChangesAsync();
+                await ShowToast("Inventory item updated.");
             }
 
             showModal = false;
@@ -1503,7 +1626,10 @@
         }
         catch (Exception ex)
         {
-            await ShowToast("Error saving item: " + ex.Message, isWarning: true);
+            var detail = ex.InnerException?.InnerException?.Message
+                      ?? ex.InnerException?.Message
+                      ?? ex.Message;
+            await ShowToast("Error saving item: " + detail, isWarning: true);
         }
         finally
         {
@@ -1514,11 +1640,6 @@
     void PromptArchive(InventoryItem item)
     {
         openMenuId = null;
-        if (string.Equals(item.ItemType, "PRODUCE", StringComparison.OrdinalIgnoreCase))
-        {
-            _ = ShowToast("Produce lots come from approved harvests and are managed through Harvest Recording.", isWarning: true);
-            return;
-        }
         itemToArchive = item;
         showConfirmArchiveModal = true;
     }
@@ -1588,5 +1709,65 @@
         await Task.Delay(3200);
         toast = "";
         await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SyncApprovedHarvestsAsync()
+    {
+        var approved = await DbContext.HarvestRecords
+            .Where(h => h.BusinessId == currentBusinessId && h.Status == "Approved")
+            .ToListAsync();
+
+        var linked = await DbContext.InventoryItems
+            .Where(i => i.BusinessId == currentBusinessId && i.HarvestId != null)
+            .ToListAsync();
+
+        var linkedByHarvestId = linked
+            .Where(i => i.HarvestId.HasValue)
+            .ToDictionary(i => i.HarvestId!.Value, i => i);
+
+        bool changed = false;
+
+        foreach (var h in approved)
+        {
+            if (linkedByHarvestId.TryGetValue(h.HarvestId, out var existing))
+            {
+                bool dirty =
+                    existing.ItemName != h.CropName ||
+                    existing.Unit != (string.IsNullOrWhiteSpace(h.Unit) ? "kg" : h.Unit);
+
+                if (dirty)
+                {
+                    existing.ItemName = h.CropName;
+                    existing.Unit = string.IsNullOrWhiteSpace(h.Unit) ? "kg" : h.Unit;
+                    existing.Notes = h.Notes ?? "";
+                    existing.ImageUrl = h.ImageUrl ?? existing.ImageUrl;
+                    changed = true;
+                }
+                continue;
+            }
+
+            DbContext.InventoryItems.Add(new InventoryItem
+            {
+                BusinessId = currentBusinessId,
+                BranchId = h.BranchId ?? currentBranchId,
+                ItemType = ProduceType,
+                Category = ProduceCategory,
+                ItemName = h.CropName,
+                ItemCode = string.IsNullOrWhiteSpace(h.LotNumber) ? $"LOT-{h.HarvestId:000}" : h.LotNumber,
+                QuantityOnHand = h.QuantityKg,
+                Unit = string.IsNullOrWhiteSpace(h.Unit) ? "kg" : h.Unit,
+                UnitCost = h.UnitValue,
+                SellingPrice = h.SellingPrice,
+                SourcePlot = $"Plot #{h.PlotId}",   
+                Notes = h.Notes ?? "",
+                HarvestId = h.HarvestId,
+                ImageUrl = h.ImageUrl,
+                IsArchived = false
+            });
+            changed = true;
+        }
+
+        if (changed)
+            await DbContext.SaveChangesAsync();
     }
 }

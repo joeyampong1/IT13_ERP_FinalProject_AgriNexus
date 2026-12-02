@@ -7,6 +7,7 @@
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.Maui.Storage
 @using AgriNexus.DataLayer
+@using AgriNexus.Services
 @using AgriNexus.DataLayer.Models
 @inject AgriNexusDbContext DbContext
 @inject AgriNexus.Services.AuthService Auth
@@ -724,22 +725,27 @@
 }
 
 @code {
+    // ---------------------------------------------------------------- records
     record Stat(string Title, string Value, string Note, string Icon, string IconClass);
     record LotRow(string Lot, string Crop, string Plot, DateTime Date, decimal Qty, string Unit, string Status);
     record CropQty(string Crop, decimal Qty);
     record GradeSlice(string Label, decimal Qty, string Color);
     record PlotOption(int Id, string Name);
 
+    // ---------------------------------------------------------------- constants
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     const double Radius = 70;
     static readonly double Circ = 2 * Math.PI * Radius;
     static readonly string[] UnitOptions = { "kg", "sack", "piece", "bundle", "crate", "box" };
     const long MaxImageBytes = 3 * 1024 * 1024; // 3 MB
+    const string StatusPending = "Pending";
+    const string StatusApproved = "Approved";
+    const string StatusRejected = "Rejected";
 
+    // ---------------------------------------------------------------- state
     long currentBusinessId;
     long? currentBranchId;
     string ActiveBranch = "All Branches";
-    string currentUserRole = "";
 
     List<Branch> branches = new();
     List<PlotOption> plotOptions = new();
@@ -751,6 +757,7 @@
     string statusFilter = "";
     string selectedPlotIdStr = "";
     string toast = "";
+
     bool showModal;
     bool showErrors;
     bool isSaving;
@@ -759,7 +766,7 @@
     decimal? valueInput;
     decimal? sellingPriceInput;
 
-    // Details & Image Zoom state
+    // Details & image zoom state
     bool showDetailsModal;
     HarvestRecord? selectedHarvest;
     bool showImageZoomModal;
@@ -771,16 +778,11 @@
     string? imagePreviewUrl;
     string imageError = "";
 
-    bool IsBusinessTenant
-    {
-        get
-        {
-            var r = (currentUserRole ?? "").Trim().ToLower();
-            if (string.IsNullOrEmpty(r)) return true;
-            return r.Contains("tenant") || r.Contains("owner") || r.Contains("admin");
-        }
-    }
+    // Only the Tenant Admin (business owner) gets auto-approval.
+    // Everyone else (including unresolved users) submits as Pending.
+    bool IsBusinessTenant => Auth.CurrentRole == UserRole.TenantAdmin;
 
+    // ---------------------------------------------------------------- lifecycle
     protected override async Task OnInitializedAsync()
     {
         try
@@ -808,8 +810,6 @@
                                            || u.FName == Auth.CurrentUserName);
             }
 
-            currentUserRole = currentUser?.Role ?? "";
-
             if (currentUser?.BusinessId != null)
             {
                 currentBusinessId = currentUser.BusinessId.Value;
@@ -819,6 +819,12 @@
             {
                 var firstBiz = await DbContext.Businesses.FirstOrDefaultAsync();
                 if (firstBiz != null) currentBusinessId = firstBiz.BusinessId;
+            }
+
+            if (currentBusinessId == 0)
+            {
+                await ShowToast("No business linked to this account.");
+                return;
             }
 
             await LoadDataAsync();
@@ -892,12 +898,13 @@
         }
         catch
         {
-            // Ignore if plots DbSet is not present yet
+            // Ignore if the plots DbSet is not present yet
         }
         return await Task.FromResult(result.OrderBy(p => p.Name).ToList());
     }
 
-    static string NormalizeStatus(string? s) => (s ?? "pending").Trim().ToLowerInvariant();
+    // ---------------------------------------------------------------- status helpers
+    static string NormalizeStatus(string? s) => (s ?? StatusPending).Trim().ToLowerInvariant();
     static decimal Kg(HarvestRecord h) => string.Equals(h.Unit, "kg", StringComparison.OrdinalIgnoreCase) ? h.QuantityKg : 0;
 
     string PlotNameOf(int plotId)
@@ -917,6 +924,7 @@
 
     IEnumerable<HarvestRecord> Approved => harvests.Where(h => NormalizeStatus(h.Status) == "approved");
 
+    // ---------------------------------------------------------------- filtered views
     List<HarvestRecord> Filtered
     {
         get
@@ -943,12 +951,17 @@
         }
     }
 
+    // ---------------------------------------------------------------- aggregations
     List<Stat> Stats => new()
     {
-        new("HARVEST RECORDS", harvests.Count.ToString(), harvests.Select(h => h.LotNumber).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Count() + " lots created", "bi-flower2", ""),
+        new("HARVEST RECORDS", harvests.Count.ToString(),
+            harvests.Select(h => h.LotNumber).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Count() + " lots created",
+            "bi-flower2", ""),
         new("APPROVED QUANTITY", Qty(Approved.Sum(Kg)) + " kg", "Posted to produce stock", "bi-check-circle", ""),
-        new("AWAITING APPROVAL", harvests.Count(h => NormalizeStatus(h.Status) == "pending").ToString(), "Not yet in inventory", "bi-hourglass-split", "stat-icon-warn"),
-        new("ESTIMATED VALUE", Peso(Approved.Sum(h => h.QuantityKg * h.UnitValue)), "Quantity × unit value", "bi-cash-coin", "stat-icon-plain"),
+        new("AWAITING APPROVAL", harvests.Count(h => NormalizeStatus(h.Status) == "pending").ToString(),
+            "Not yet in inventory", "bi-hourglass-split", "stat-icon-warn"),
+        new("ESTIMATED VALUE", Peso(Approved.Sum(h => h.QuantityKg * h.UnitValue)),
+            "Quantity × unit value", "bi-cash-coin", "stat-icon-plain"),
     };
 
     List<LotRow> Lots => harvests
@@ -1003,14 +1016,22 @@
 
     decimal TwoColorGradeTotal => Math.Max(1m, TwoColorGradeMix.Sum(g => g.Qty));
 
-    IEnumerable<string> CropSuggestions => harvests.Select(h => h.CropName).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct()
-        .Concat(new[] { "Rice", "Corn", "Cabbage", "Ampalaya" }).Distinct();
+    IEnumerable<string> CropSuggestions => harvests
+        .Select(h => h.CropName)
+        .Where(c => !string.IsNullOrWhiteSpace(c))
+        .Distinct()
+        .Concat(new[] { "Rice", "Corn", "Cabbage", "Ampalaya" })
+        .Distinct();
 
+    // ---------------------------------------------------------------- validation
     bool QtyInvalid => !qtyInput.HasValue || qtyInput.Value <= 0;
 
     bool LotTaken => !string.IsNullOrWhiteSpace(form.LotNumber) &&
         harvests.Any(h => string.Equals(h.LotNumber, form.LotNumber.Trim(), StringComparison.OrdinalIgnoreCase));
 
+    // ---------------------------------------------------------------- SKU / lot generators
+    // Local-only check — used for the UI preview when the modal opens.
+    // The DB-level check in SaveAsync is the authoritative one.
     string NextLot
     {
         get
@@ -1025,6 +1046,29 @@
         }
     }
 
+    private async Task<string> NextProduceSkuAsync(string prefix = "LOT")
+    {
+        var existingCodes = await DbContext.InventoryItems
+            .Where(i => i.BusinessId == currentBusinessId && i.ItemCode != null)
+            .Select(i => i.ItemCode!)
+            .ToListAsync();
+
+        var max = 0;
+        foreach (var code in existingCodes)
+        {
+            var parts = code.Split('-');
+            if (parts.Length == 2
+                && parts[0].Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(parts[1], out var n))
+            {
+                if (n > max) max = n;
+            }
+        }
+
+        return $"{prefix}-{(max + 1):000}";
+    }
+
+    // ---------------------------------------------------------------- formatting
     static string F(double d) => d.ToString("0.##", Inv);
     static string Qty(decimal v) => v.ToString("#,##0.##", Inv);
     static string Peso(decimal v) => "₱" + v.ToString("N2", Inv);
@@ -1045,8 +1089,10 @@
         _ => "pill-yellow"
     };
 
+    // ---------------------------------------------------------------- tabs
     void SetTab(string key) => activeTab = key;
 
+    // ---------------------------------------------------------------- details modal
     void OpenDetails(HarvestRecord item)
     {
         selectedHarvest = item;
@@ -1059,6 +1105,7 @@
         selectedHarvest = null;
     }
 
+    // ---------------------------------------------------------------- image zoom
     void OpenImageZoom(string? imageUrl, string title)
     {
         if (string.IsNullOrWhiteSpace(imageUrl)) return;
@@ -1074,6 +1121,7 @@
         zoomedImageTitle = "";
     }
 
+    // ---------------------------------------------------------------- image upload
     private async Task HandleImageSelectedAsync(InputFileChangeEventArgs e)
     {
         imageError = "";
@@ -1107,49 +1155,38 @@
         imageError = "";
     }
 
+    // Returns the base64 data URI for the image.
+    // If you want to stop writing physical files, delete the File.WriteAllBytesAsync line.
     private async Task<string?> SaveImageFileAsync()
     {
         if (selectedImageFile == null)
-            return null;
+            return form.ImageUrl; // preserve any existing image
 
-        var uploadDir = Path.Combine(FileSystem.AppDataDirectory, "uploads", "harvest");
-        Directory.CreateDirectory(uploadDir);
-
-        var ext = Path.GetExtension(selectedImageFile.Name).ToLowerInvariant();
-        var fileName = $"{Guid.NewGuid():N}{ext}";
-        var fullPath = Path.Combine(uploadDir, fileName);
-
-        await using var fs = new FileStream(fullPath, FileMode.Create);
-        await selectedImageFile.OpenReadStream(MaxImageBytes).CopyToAsync(fs);
-
-        using var ms = new MemoryStream();
-        await using var readStream = File.OpenRead(fullPath);
-        await readStream.CopyToAsync(ms);
-        var mime = ext == ".png" ? "image/png" : ext == ".webp" ? "image/webp" : "image/jpeg";
-        return $"data:{mime};base64,{Convert.ToBase64String(ms.ToArray())}";
-    }
-
-    private string NextProduceSku(string prefix = "LOT")
-    {
-        var existingCodes = DbContext.InventoryItems
-            .Where(i => i.BusinessId == currentBusinessId && i.ItemCode != null)
-            .Select(i => i.ItemCode!)
-            .ToList();
-
-        var max = 0;
-        foreach (var code in existingCodes)
+        byte[] imageBytes;
+        await using (var readStream = selectedImageFile.OpenReadStream(MaxImageBytes))
+        using (var ms = new MemoryStream())
         {
-            var parts = code.Split('-');
-            if (parts.Length == 2 && parts[0].Equals(prefix, StringComparison.OrdinalIgnoreCase) && int.TryParse(parts[1], out var n))
-                max = Math.Max(max, n);
+            await readStream.CopyToAsync(ms);
+            imageBytes = ms.ToArray();
         }
 
-        return $"{prefix}-{(max + 1):000}";
+        var ext = Path.GetExtension(selectedImageFile.Name).ToLowerInvariant();
+        var mime = ext == ".png" ? "image/png" : ext == ".webp" ? "image/webp" : "image/jpeg";
+        return $"data:{mime};base64,{Convert.ToBase64String(imageBytes)}";
     }
 
+    // ---------------------------------------------------------------- inventory posting
+    // Creates ONE produce inventory item per approved harvest, linked through HarvestId.
+    // Safe to call more than once: skips harvests that are already posted.
+    // NOTE: does NOT call SaveChangesAsync — the caller owns the transaction.
     private async Task PostHarvestToInventoryAsync(HarvestRecord h)
     {
         if (h.QuantityKg <= 0) return;
+
+        // Skip if already posted (archived items included, so an archived lot is never re-created)
+        var alreadyPosted = await DbContext.InventoryItems.AnyAsync(i =>
+            i.BusinessId == currentBusinessId && i.HarvestId == h.HarvestId);
+        if (alreadyPosted) return;
 
         var cleanCrop = string.IsNullOrWhiteSpace(h.CropName) ? "Harvested Produce" : h.CropName.Trim();
         var cleanUnit = string.IsNullOrWhiteSpace(h.Unit) ? "kg" : h.Unit.Trim();
@@ -1157,75 +1194,49 @@
         var cleanPlot = plotLabel == "—" ? "" : plotLabel;
         var effectiveSellingPrice = h.SellingPrice > 0 ? h.SellingPrice : h.UnitValue;
 
-        var alreadyPosted = await DbContext.InventoryItems.AnyAsync(i =>
-            i.BusinessId == currentBusinessId &&
-            !i.IsArchived &&
-            i.HarvestId == h.HarvestId);
+        var sku = string.IsNullOrWhiteSpace(h.LotNumber)
+            ? await NextProduceSkuAsync("LOT")
+            : h.LotNumber.Trim().ToUpperInvariant();
 
-        if (alreadyPosted) return;
+        var skuExists = await DbContext.InventoryItems.AnyAsync(i =>
+            i.BusinessId == currentBusinessId && i.ItemCode == sku);
+        if (skuExists)
+            sku = await NextProduceSkuAsync("LOT");
 
-        var matchingProduce = await DbContext.InventoryItems.FirstOrDefaultAsync(i =>
-            i.BusinessId == currentBusinessId &&
-            !i.IsArchived &&
-            i.ItemType == "PRODUCE" &&
-            i.ItemName.ToLower() == cleanCrop.ToLower() &&
-            i.Unit == cleanUnit);
-
-        if (matchingProduce != null)
+        DbContext.InventoryItems.Add(new InventoryItem
         {
-            matchingProduce.QuantityOnHand += h.QuantityKg;
-            if (h.UnitValue > 0) matchingProduce.UnitCost = h.UnitValue;
-            if (effectiveSellingPrice > 0) matchingProduce.SellingPrice = effectiveSellingPrice;
-            if (!string.IsNullOrWhiteSpace(cleanPlot)) matchingProduce.SourcePlot = cleanPlot;
-            if (!string.IsNullOrWhiteSpace(h.ImageUrl)) matchingProduce.ImageUrl = h.ImageUrl;
-
-            DbContext.InventoryItems.Update(matchingProduce);
-        }
-        else
-        {
-            var sku = string.IsNullOrWhiteSpace(h.LotNumber)
-                ? NextProduceSku("LOT")
-                : h.LotNumber.Trim().ToUpperInvariant();
-
-            var skuExists = await DbContext.InventoryItems.AnyAsync(i =>
-                i.BusinessId == currentBusinessId && i.ItemCode == sku);
-            if (skuExists)
-                sku = NextProduceSku("LOT");
-
-            var newProduce = new InventoryItem
-            {
-                BusinessId = currentBusinessId,
-                BranchId = currentBranchId,
-                ItemName = cleanCrop,
-                ItemCode = sku,
-                Category = "produce",
-                ItemType = "PRODUCE",
-                QuantityOnHand = h.QuantityKg,
-                ReorderLevel = 0,
-                UnitCost = h.UnitValue,
-                SellingPrice = effectiveSellingPrice,
-                Unit = cleanUnit,
-                StorageLocation = cleanPlot,
-                HarvestId = h.HarvestId,
-                SourcePlot = cleanPlot,
-                ImageUrl = h.ImageUrl,
-                Notes = string.IsNullOrWhiteSpace(h.Notes)
-                    ? $"Grade {h.QualityGrade} · Lot {h.LotNumber}"
-                    : $"{h.Notes.Trim()} (Grade {h.QualityGrade} · Lot {h.LotNumber})",
-                IsArchived = false
-            };
-
-            DbContext.InventoryItems.Add(newProduce);
-        }
-
-        await DbContext.SaveChangesAsync();
+            BusinessId = currentBusinessId,
+            // Use the harvest's own branch, not the current user's branch.
+            // If HarvestRecord.BranchId is null (older rows), fall back to currentBranchId.
+            BranchId = h.BranchId ?? currentBranchId,
+            ItemName = cleanCrop,
+            ItemCode = sku,
+            Category = "produce",
+            ItemType = "PRODUCE",
+            QuantityOnHand = h.QuantityKg,
+            ReorderLevel = 0,
+            UnitCost = h.UnitValue,
+            SellingPrice = effectiveSellingPrice,
+            Unit = cleanUnit,
+            StorageLocation = cleanPlot,
+            HarvestId = h.HarvestId,
+            SourcePlot = cleanPlot,
+            ImageUrl = h.ImageUrl,
+            Notes = string.IsNullOrWhiteSpace(h.Notes)
+                ? $"Grade {h.QualityGrade} · Lot {h.LotNumber}"
+                : $"{h.Notes.Trim()} (Grade {h.QualityGrade} · Lot {h.LotNumber})",
+            IsArchived = false
+        });
+        // Caller will call SaveChangesAsync()
     }
 
+    // ---------------------------------------------------------------- add
     void OpenNew()
     {
         form = new HarvestRecord
         {
             BusinessId = currentBusinessId,
+            BranchId = currentBranchId,
             HarvestDate = DateTime.Today,
             Unit = "kg",
             QualityGrade = "A",
@@ -1255,7 +1266,17 @@
             || !string.IsNullOrEmpty(imageError)) return;
 
         var lot = string.IsNullOrWhiteSpace(form.LotNumber) ? NextLot : form.LotNumber.Trim().ToUpperInvariant();
+
+        // Local check first (instant feedback)
         if (harvests.Any(h => string.Equals(h.LotNumber, lot, StringComparison.OrdinalIgnoreCase))) return;
+
+        // DB check — guards against concurrent saves / other devices
+        if (await DbContext.HarvestRecords.AnyAsync(h =>
+                h.BusinessId == currentBusinessId && h.LotNumber == lot))
+        {
+            await ShowToast($"Lot {lot} already exists. Please use a different lot.");
+            return;
+        }
 
         isSaving = true;
         try
@@ -1266,7 +1287,8 @@
                 ? pId
                 : (form.PlotId > 0 ? form.PlotId : (plotOptions.FirstOrDefault()?.Id ?? 0));
 
-            string finalStatus = IsBusinessTenant ? "Approved" : "Pending";
+            // Tenant Admin input is approved immediately; staff input waits for approval
+            string finalStatus = IsBusinessTenant ? StatusApproved : StatusPending;
             decimal unitCost = valueInput ?? 0;
             decimal sellingPrice = (sellingPriceInput.HasValue && sellingPriceInput.Value > 0)
                 ? sellingPriceInput.Value
@@ -1275,6 +1297,7 @@
             var entity = new HarvestRecord
             {
                 BusinessId = currentBusinessId,
+                BranchId = currentBranchId,
                 PlotId = plotId,
                 WorkerId = form.WorkerId,
                 LotNumber = lot,
@@ -1291,13 +1314,20 @@
                 HarvestDate = form.HarvestDate
             };
 
+            // Harvest record and inventory posting succeed or fail together.
+            // Only ONE SaveChangesAsync — the caller owns the unit of work.
+            await using var tx = await DbContext.Database.BeginTransactionAsync();
+
             DbContext.HarvestRecords.Add(entity);
             await DbContext.SaveChangesAsync();
 
             if (IsBusinessTenant)
             {
                 await PostHarvestToInventoryAsync(entity);
+                await DbContext.SaveChangesAsync();
             }
+
+            await tx.CommitAsync();
 
             showModal = false;
             await LoadDataAsync();
@@ -1309,7 +1339,8 @@
         }
         catch (Exception ex)
         {
-            await ShowToast("Error saving harvest: " + ex.Message);
+            var detail = ex.InnerException?.Message ?? ex.Message;
+            await ShowToast("Error saving harvest: " + detail);
         }
         finally
         {
@@ -1317,30 +1348,37 @@
         }
     }
 
+    // ---------------------------------------------------------------- approve
     async Task ApproveAsync(HarvestRecord h)
     {
         if (!IsBusinessTenant) return;
         try
         {
             var existing = await DbContext.HarvestRecords.FindAsync(h.HarvestId);
-            if (existing != null)
-            {
-                existing.Status = "Approved";
-                DbContext.HarvestRecords.Update(existing);
-                await DbContext.SaveChangesAsync();
+            if (existing == null) return;
 
-                await PostHarvestToInventoryAsync(existing);
+            // Status change and inventory posting succeed or fail together.
+            await using var tx = await DbContext.Database.BeginTransactionAsync();
 
-                await LoadDataAsync();
-                await ShowToast(h.LotNumber + " approved and posted to inventory.");
-            }
+            existing.Status = StatusApproved;
+            await DbContext.SaveChangesAsync();
+
+            await PostHarvestToInventoryAsync(existing);
+            await DbContext.SaveChangesAsync();   // <-- this was missing before
+
+            await tx.CommitAsync();
+
+            await LoadDataAsync();
+            await ShowToast(h.LotNumber + " approved and posted to inventory.");
         }
         catch (Exception ex)
         {
-            await ShowToast("Error approving harvest: " + ex.Message);
+            var detail = ex.InnerException?.Message ?? ex.Message;
+            await ShowToast("Error approving harvest: " + detail);
         }
     }
 
+    // ---------------------------------------------------------------- reject
     async Task RejectAsync(HarvestRecord h)
     {
         if (!IsBusinessTenant) return;
@@ -1349,7 +1387,7 @@
             var existing = await DbContext.HarvestRecords.FindAsync(h.HarvestId);
             if (existing != null)
             {
-                existing.Status = "Rejected";
+                existing.Status = StatusRejected;
                 DbContext.HarvestRecords.Update(existing);
                 await DbContext.SaveChangesAsync();
                 await LoadDataAsync();
@@ -1362,6 +1400,7 @@
         }
     }
 
+    // ---------------------------------------------------------------- toast
     async Task ShowToast(string message)
     {
         toast = message;

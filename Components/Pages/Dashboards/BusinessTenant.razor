@@ -801,20 +801,28 @@ else
                     return new RevPoint(label, (double)sum);
                 }).ToList();
         }
-        else
+        else // "month" (This Month) - KINI ANG BAG-O
         {
-            var months = Enumerable.Range(0, 6)
-                .Select(offset => today.AddMonths(-(5 - offset)))
-                .Select(d => new DateTime(d.Year, d.Month, 1))
-                .ToList();
-
-            revenue = months.Select(m =>
+            // Weekly breakdown for the current month
+            var daysInMonth = DateTime.DaysInMonth(today.Year, today.Month);
+            var weeks = new[] { 1, 2, 3, 4, 5 };
+            
+            revenue = weeks.Select(w =>
             {
-                var sum = branchSalesOrders
-                    .Where(s => s.SaleDate.Year == m.Year && s.SaleDate.Month == m.Month)
+                int startDay = (w - 1) * 7 + 1;
+                int endDay = Math.Min(w * 7, daysInMonth);
+                
+                if (startDay > daysInMonth) return null; 
+
+                var weekSum = branchSalesOrders
+                    .Where(s => s.SaleDate.Year == today.Year 
+                             && s.SaleDate.Month == today.Month 
+                             && s.SaleDate.Day >= startDay 
+                             && s.SaleDate.Day <= endDay)
                     .Sum(OrderTotal);
-                return new RevPoint(m.ToString("MMM", Inv), (double)sum);
-            }).ToList();
+
+                return new RevPoint($"Wk {w}", (double)weekSum);
+            }).Where(r => r != null).ToList()!;
         }
 
         // Branch performance rows (for selected period)
