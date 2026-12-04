@@ -11,7 +11,7 @@
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
-        <h2 class="page-title">My Subscription</h2>
+        <h2 class="page-title"><i class="bi bi-gem text-success me-2"></i>My Subscription</h2>
         <p class="text-muted mb-0 page-sub">
             <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · plan, limits, billing status and renewal schedule.
         </p>
@@ -21,7 +21,7 @@
             <i class="bi bi-gear me-1"></i> Business settings
         </button>
         <button type="button" class="btn-upgrade shadow-sm" @onclick="OpenUpgradeModal">
-            <i class="bi bi-rocket-takeoff-fill me-1"></i> @(isTrial ? "Upgrade Plan" : "Change / Upgrade Plan")
+            <i class="bi bi-rocket-takeoff me-1"></i> @(isTrial ? "Upgrade Plan" : "Change / Upgrade Plan")
         </button>
     </div>
 </div>
@@ -44,7 +44,7 @@
             </div>
         </div>
         <button type="button" class="btn-upgrade btn-sm px-4 py-2" @onclick="OpenUpgradeModal">
-            <i class="bi bi-arrow-up-circle-fill me-1"></i> Upgrade Now
+            <i class="bi bi-arrow-up-circle me-1"></i> Upgrade Now
         </button>
     </div>
 }
@@ -81,7 +81,7 @@
                     <div class="panel-sub">@currentPlan.Name plan allows up to @currentPlan.BranchLimit branches, @currentPlan.StaffLimit staff accounts, and @currentPlan.StorageGb GB storage.</div>
                 </div>
                 <span class="pill @(isTrial ? "pill-earth" : "pill-forest")">
-                    <i class="bi @(isTrial ? "bi-hourglass-split" : "bi-patch-check-fill") me-1"></i>@(isTrial ? "Trial Mode" : "Active Plan")
+                    <i class="bi @(isTrial ? "bi-hourglass-split" : "bi-patch-check") me-1"></i>@(isTrial ? "Trial Mode" : "Active Plan")
                 </span>
             </div>
 
@@ -100,7 +100,7 @@
             <!-- Staff Usage -->
             <div class="usage">
                 <div class="usage-row">
-                    <span class="usage-label"><i class="bi bi-people-fill text-success"></i> Active Staff Accounts</span>
+                    <span class="usage-label"><i class="bi bi-people text-success"></i> Active Staff Accounts</span>
                     <span class="usage-count">@staffUsed / @currentPlan.StaffLimit</span>
                 </div>
                 <div class="bar-track">
@@ -114,7 +114,7 @@
             <ul class="included-list">
                 @foreach (var f in currentPlan.Features)
                 {
-                    <li><i class="bi bi-check-circle-fill text-success me-2"></i><span>@f</span></li>
+                    <li><i class="bi bi-check-circle text-success me-2"></i><span>@f</span></li>
                 }
             </ul>
         </div>
@@ -180,7 +180,7 @@
                 <div class="modal-header border-0 p-4" style="background-color: #F4F7F5;">
                     <div class="d-flex align-items-center gap-3">
                         <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 46px; height: 46px; background-color: #E8F3EC; color: #1B5E34;">
-                            <i class="bi @(checkoutStep == 1 ? "bi-rocket-takeoff-fill" : "bi-credit-card-2-front-fill") fs-5"></i>
+                            <i class="bi @(checkoutStep == 1 ? "bi-rocket-takeoff" : "bi-credit-card-2-front") fs-5"></i>
                         </div>
                         <div>
                             <h4 class="modal-title fw-bolder mb-0" style="color: #0A2B1D;">
@@ -201,7 +201,7 @@
                     @if (!string.IsNullOrEmpty(paymentError))
                     {
                         <div class="alert alert-danger d-flex align-items-center p-3 small rounded-3 mb-4 border-0 shadow-sm">
-                            <i class="bi bi-exclamation-octagon-fill fs-5 me-2"></i>
+                            <i class="bi bi-exclamation-octagon fs-5 me-2"></i>
                             <div>@paymentError</div>
                         </div>
                     }
@@ -226,7 +226,7 @@
                                             }
                                             else if (isSelected)
                                             {
-                                                <i class="bi bi-check-circle-fill text-success fs-5"></i>
+                                                <i class="bi bi-check-circle text-success fs-5"></i>
                                             }
                                         </div>
 
@@ -242,8 +242,8 @@
 
                                         <ul class="list-unstyled small mb-0 flex-grow-1 d-flex flex-column gap-2">
                                             <li><i class="bi bi-shop text-success me-2"></i>Up to <strong>@p.BranchLimit</strong> branches</li>
-                                            <li><i class="bi bi-people-fill text-success me-2"></i>Up to <strong>@p.StaffLimit</strong> staff accounts</li>
-                                            <li><i class="bi bi-hdd-fill text-success me-2"></i><strong>@p.StorageGb GB</strong> cloud storage</li>
+                                            <li><i class="bi bi-people text-success me-2"></i>Up to <strong>@p.StaffLimit</strong> staff accounts</li>
+                                            <li><i class="bi bi-hdd text-success me-2"></i><strong>@p.StorageGb GB</strong> cloud storage</li>
                                         </ul>
                                     </div>
                                 </div>
@@ -277,7 +277,7 @@
                                              @onclick="() => SelectPaymentMethod(method.Name)">
                                             <div class="d-flex justify-content-between align-items-start mb-2">
                                                 <span class="stat-icon"><i class="bi @method.Icon"></i></span>
-                                                <i class="bi @(isActive ? "bi-check-circle-fill text-success" : "bi-circle text-muted opacity-50")"></i>
+                                                <i class="bi @(isActive ? "bi-check-circle text-success" : "bi-circle text-muted opacity-50")"></i>
                                             </div>
                                             <div>
                                                 <div class="fw-bold small" style="color: #0A2B1D;">@method.Name</div>
@@ -389,7 +389,7 @@
 @if (!string.IsNullOrEmpty(toast))
 {
     <div class="toast-note shadow-lg">
-        <i class="bi bi-check-circle-fill"></i>
+        <i class="bi bi-check-circle"></i>
         <span>@toast</span>
     </div>
 }
@@ -587,9 +587,9 @@ private async Task LoadSubscriptionDataAsync()
 
     List<Stat> Stats => new()
     {
-        new("CURRENT PLAN", currentPlan.Name, isTrial ? "14-Day Trial Period" : Peso(currentPlan.Price) + " / " + currentPlan.Cycle, "bi-credit-card-2-front-fill", ""),
+        new("CURRENT PLAN", currentPlan.Name, isTrial ? "14-Day Trial Period" : Peso(currentPlan.Price) + " / " + currentPlan.Cycle, "bi-credit-card-2-front", ""),
         new("BILLING STATUS", billingStatus, isTrial ? "No charge during trial" : "Plan cycle: " + currentPlan.Cycle, "bi-receipt-cutoff", "stat-icon-leaf"),
-        new(isTrial ? "TRIAL EXPIRATION" : "NEXT RENEWAL", nextRenewal.ToString("MMM d, yyyy", Inv), RemainingText, "bi-calendar-event-fill", isTrial || DaysRemaining <= 5 ? "stat-icon-earth" : ""),
+        new(isTrial ? "TRIAL EXPIRATION" : "NEXT RENEWAL", nextRenewal.ToString("MMM d, yyyy", Inv), RemainingText, "bi-calendar-event", isTrial || DaysRemaining <= 5 ? "stat-icon-earth" : ""),
         new("AUTO-RENEW", autoRenew ? "Enabled" : "Disabled", "Managed via subscription billing", "bi-arrow-repeat", ""),
     };
 

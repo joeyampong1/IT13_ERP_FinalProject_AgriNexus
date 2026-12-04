@@ -11,7 +11,7 @@
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
-        <h2 class="page-title">Sales &amp; Cashier Dashboard</h2>
+        <h2 class="page-title"><i class="bi bi-receipt text-success me-2"></i>Sales &amp; Cashier Dashboard</h2>
         <p class="text-muted mb-0 page-sub">
             <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · <strong>@branchName</strong> · sales transactions, collections, balances, and produce availability.
         </p>
@@ -57,7 +57,7 @@ else
                         <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
                     </div>
                     <div class="mt-3">
-                        <div class="card-value @s.ValueClass">@s.Value</div>
+                        <div class="card-value @(s.Value.TrimStart().StartsWith("-") || s.Value.TrimStart().StartsWith("−") ? "neg" : s.ValueClass)">@s.Value</div>
                         <div class="text-muted small mt-1">@s.Note</div>
                     </div>
                 </div>
@@ -108,7 +108,7 @@ else
                         <div class="panel-title">Top produce by sales value</div>
                         <div class="panel-sub">Best performing items (@PeriodLabel)</div>
                     </div>
-                    <div class="stat-icon stat-icon-moss"><i class="bi bi-bar-chart-fill"></i></div>
+                    <div class="stat-icon stat-icon-moss"><i class="bi bi-bar-chart"></i></div>
                 </div>
 
                 @if (TopProduce.Count == 0)
@@ -679,6 +679,7 @@ else
             var periodOrders = FilteredSalesOrders;
             var periodPaidOrders = periodOrders.Where(r => r.AmountPaid > 0).ToList();
             var periodReceivables = Receivables;
+            var amount = todayOrders.Sum(r => r.AmountPaid) - todayOrders.Sum(r => Math.Max(0m, OrderTotal(r) - r.AmountPaid));
 
             return new()
             {
@@ -690,6 +691,7 @@ else
                 new("OUTSTANDING BALANCES", Peso(periodReceivables.Sum(r => r.Balance)),
                     periodReceivables.Count + " unpaid or partial",
                     "bi-exclamation-triangle", periodReceivables.Count > 0 ? "stat-icon-earth" : "stat-icon-leaf", periodReceivables.Count > 0 ? "neg" : ""),
+                new("NET / VARIANCE TODAY", Peso(amount), "Note here", "bi-cash-stack", "stat-icon-leaf", amount < 0 ? "neg" : (amount > 0 ? "pos" : "")),
             };
         }
     }

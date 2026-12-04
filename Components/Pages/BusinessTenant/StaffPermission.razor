@@ -13,7 +13,7 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
-        <h2 class="page-title">Staff Account Management</h2>
+        <h2 class="page-title"><i class="bi bi-person-gear text-success me-2"></i>Staff Account Management</h2>
         <p class="text-muted mb-0 page-sub">
             <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · create staff accounts within your plan limit and customize per-staff module permissions.
         </p>
@@ -911,6 +911,7 @@ else
     string businessName = "AgriNexus Farm Operations";
     string currentPlanName = "Starter";
     int maxStaffLimit = int.MaxValue;
+    int CurrentStaffCount => staffList.Count(s => s.Role != "TenantAdmin" && s.Status == "Active");
 
     string activeTab = "staff";
     bool showInactive = false;
@@ -957,8 +958,6 @@ else
     private int pageSize = 5;
     private double menuTop;
     private double menuLeft;
-
-    int CurrentStaffCount => staffList.Count(s => s.Role != "TenantAdmin");
 
     protected override async Task OnInitializedAsync()
     {
@@ -1017,17 +1016,12 @@ else
             .OrderByDescending(s => s.SubscriptionId)
             .FirstOrDefaultAsync();
 
-        var planLabel = activeSub?.SubscriptionPlan?.Name ?? currentPlanName;
-        var normalized = (planLabel ?? "").ToLower();
-
-        if (normalized.Contains("enterprise") || normalized.Contains("unlimited"))
-            maxStaffLimit = int.MaxValue;
-        else if (normalized.Contains("growth") || normalized.Contains("pro") || normalized.Contains("professional"))
-            maxStaffLimit = 15;
-        else if (normalized.Contains("trial"))
-            maxStaffLimit = 3;
-        else
-            maxStaffLimit = 5;
+        var plan = activeSub?.SubscriptionPlan;
+        if (plan != null)
+        {
+            currentPlanName = plan.Name;
+            maxStaffLimit = plan.StaffLimit > 0 ? plan.StaffLimit : int.MaxValue;
+        }
     }
 
     private async Task LoadDataAsync()
@@ -1460,7 +1454,8 @@ else
             }
         }
 
-        if (editingId == null && CurrentStaffCount >= maxStaffLimit)
+        // Prevent creating a new active staff account if the plan limit is already reached
+        if (editingId == null && string.Equals(form.Status, "Active", StringComparison.OrdinalIgnoreCase) && CurrentStaffCount >= maxStaffLimit)
         {
             await ShowToast($"Staff limit reached ({maxStaffLimit}) for your {currentPlanName} plan.", isWarning: true);
             return;
@@ -1518,6 +1513,16 @@ else
                 var existing = await DbContext.Users.FindAsync(editingId.Value);
                 if (existing != null)
                 {
+                    // Prevent switching an inactive staff account to active if the plan limit is already reached
+                    bool isReactivating = !string.Equals(existing.Status, "Active", StringComparison.OrdinalIgnoreCase)
+                                       && string.Equals(form.Status, "Active", StringComparison.OrdinalIgnoreCase);
+
+                    if (isReactivating && CurrentStaffCount >= maxStaffLimit)
+                    {
+                        await ShowToast($"Staff limit reached ({maxStaffLimit}) for your {currentPlanName} plan.", isWarning: true);
+                        return;
+                    }
+
                     existing.FName = form.FName.Trim();
                     existing.MName = (form.MName ?? "").Trim();
                     existing.LName = form.LName.Trim();
@@ -1585,6 +1590,13 @@ else
     async Task ReactivateStaffAsync(StaffRec s)
     {
         openMenuId = null;
+
+        if (CurrentStaffCount >= maxStaffLimit)
+        {
+            await ShowToast($"Staff limit reached ({maxStaffLimit}) for your {currentPlanName} plan. Upgrade plan to reactivate more staff.", isWarning: true);
+            return;
+        }
+
         var existing = await DbContext.Users.FindAsync(s.UserId);
         if (existing != null)
         {

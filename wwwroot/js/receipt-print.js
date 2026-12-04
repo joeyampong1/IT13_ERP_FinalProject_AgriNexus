@@ -68,3 +68,53 @@ window.agriPrintReceipt = function(elementId, widthMm) {
         setTimeout(go, 1500); // safety fallback
     }
 };
+
+window.agriPosShortcuts = (function () {
+    let dotNetRef = null;
+
+    function onKeyDown(e) {
+        if (!dotNetRef) return;
+
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+        const isInput = tag === "input" || tag === "textarea" || tag === "select" || (e.target && e.target.isContentEditable);
+
+        if (e.key === "Escape") {
+            dotNetRef.invokeMethodAsync("HandleShortcutAsync", "Escape");
+            return;
+        }
+
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            dotNetRef.invokeMethodAsync("HandleShortcutAsync", "CtrlEnter");
+            return;
+        }
+
+        // F-keys: prevent browser defaults (like F2/F4/F9) and let POS handle them
+        if (["F2", "F4", "F9"].includes(e.key)) {
+            e.preventDefault();
+            // Allow F2 even while typing in another input so cashier can jump back to search
+            if (!isInput || e.key === "F2") {
+                dotNetRef.invokeMethodAsync("HandleShortcutAsync", e.key);
+            }
+        }
+    }
+
+    return {
+        register: function (ref) {
+            this.dispose();
+            dotNetRef = ref;
+            window.addEventListener("keydown", onKeyDown);
+        },
+        focusSearch: function (elementId) {
+            const el = document.getElementById(elementId);
+            if (el) {
+                el.focus();
+                el.select();
+            }
+        },
+        dispose: function () {
+            window.removeEventListener("keydown", onKeyDown);
+            dotNetRef = null;
+        }
+    };
+})();

@@ -10,7 +10,7 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
-        <h2 class="page-title">Subscription Plan Management</h2>
+        <h2 class="page-title"><i class="bi bi-card-checklist text-success me-2"></i>Subscription Plan Management</h2>
         <p class="text-muted mb-0 page-sub">Define what each tenant gets: branch and staff limits, storage, and bundled features.</p>
     </div>
     <span class="badge rounded-pill px-3 py-2 fw-semibold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
@@ -48,13 +48,13 @@
         <input type="radio" class="btn-check" name="viewTabs" id="tabActive" autocomplete="off"
                checked="@(!showRetired)" @onchange="() => ToggleTab(false)">
         <label class="btn btn-outline-success fw-bold" for="tabActive">
-            <i class="bi bi-check-circle-fill me-1"></i> Active
+            <i class="bi bi-check-circle me-1"></i> Active
         </label>
 
         <input type="radio" class="btn-check" name="viewTabs" id="tabRetired" autocomplete="off"
                checked="@showRetired" @onchange="() => ToggleTab(true)">
         <label class="btn btn-outline-secondary fw-bold" for="tabRetired">
-            <i class="bi bi-archive-fill me-1"></i> Retired
+            <i class="bi bi-archive me-1"></i> Retired
         </label>
     </div>
 
@@ -102,7 +102,7 @@
                         <td class="px-4">
                             <div class="d-flex align-items-center gap-3">
                                 <div class="plan-avatar">
-                                    <i class="bi @(p.Recommended ? "bi-award-fill" : "bi-card-checklist")"></i>
+                                    <i class="bi @(p.Recommended ? "bi-award" : "bi-card-checklist")"></i>
                                 </div>
                                 <div>
                                     <div class="fw-bold" style="color: #0A2B1D;">
@@ -129,7 +129,7 @@
                         </td>
                         <td>
                             <span class="pill @(p.Status == "active" ? "pill-green" : "pill-gray")">
-                                <i class="bi @(p.Status == "active" ? "bi-check-circle-fill" : "bi-archive") me-1"></i>@Cap(p.Status)
+                                <i class="bi @(p.Status == "active" ? "bi-check-circle" : "bi-archive") me-1"></i>@Cap(p.Status)
                             </span>
                         </td>
                         <td class="text-end px-4 action-cell">
@@ -199,7 +199,7 @@
                     <i class="bi bi-pencil-square text-success"></i> Edit Plan
                 </button>
                 <button type="button" class="action-item text-danger" @onclick="() => Archive(menuPlan)" @onclick:stopPropagation="true">
-                    <i class="bi bi-archive-fill"></i> Retire Plan
+                    <i class="bi bi-archive"></i> Retire Plan
                 </button>
             }
             else
@@ -232,7 +232,7 @@
                                 @if (selectedPlan.Recommended)
                                 {
                                     <span class="badge px-2 py-1 rounded-pill fw-bold" style="background-color: #FEF3C7; color: #92400E; border: 1px solid #FDE68A;">
-                                        <i class="bi bi-star-fill text-warning me-1"></i>Recommended Plan
+                                        <i class="bi bi-star text-warning me-1"></i>Recommended Plan
                                     </span>
                                 }
                             </div>
@@ -244,7 +244,7 @@
                 <div class="modal-body p-4" style="max-height: 70vh; overflow-y: auto;">
                     <div class="mb-4">
                         <h6 class="text-uppercase text-muted fw-bold mb-3 border-bottom pb-2" style="letter-spacing: 0.5px; font-size: 0.75rem;">
-                            <i class="bi bi-info-circle-fill me-2 text-success"></i>Plan Details
+                            <i class="bi bi-info-circle me-2 text-success"></i>Plan Details
                         </h6>
                         <div class="row g-3">
                             <div class="col-md-6">
@@ -255,7 +255,7 @@
                                 <label class="text-muted small fw-bold text-uppercase">Status</label>
                                 <div class="mt-1">
                                     <span class="pill @(selectedPlan.Status == "active" ? "pill-green" : "pill-gray")">
-                                        <i class="bi @(selectedPlan.Status == "active" ? "bi-check-circle-fill" : "bi-archive") me-1"></i>@Cap(selectedPlan.Status)
+                                       <i class="bi @(selectedPlan.Status == "active" ? "bi-check-circle" : "bi-archive") me-1"></i>@Cap(selectedPlan.Status)
                                     </span>
                                 </div>
                             </div>
@@ -300,7 +300,7 @@
                             @foreach (var feature in selectedPlan.FeatureList)
                             {
                                 <li class="list-group-item bg-transparent px-0 text-dark small fw-medium">
-                                    <i class="bi bi-check-circle-fill text-success me-2"></i>@feature
+                                    <i class="bi bi-check-circle text-success me-2"></i>@feature
                                 </li>
                             }
                         </ul>
@@ -326,7 +326,7 @@
                 <div class="modal-header border-0 p-4" style="background-color: #F4F7F5;">
                     <div class="d-flex align-items-center gap-3">
                         <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 45px; height: 45px; background-color: #E8F3EC; color: #1B5E34;">
-                            <i class="bi @(editingId == null ? "bi-plus-circle-fill" : "bi-pencil-square") fs-5"></i>
+                            <i class="bi @(editingId == null ? "bi-plus-circle" : "bi-pencil-square") fs-5"></i>
                         </div>
                         <div>
                             <h4 class="modal-title fw-bolder mb-0" style="color: #0A2B1D;">
@@ -448,7 +448,7 @@
                     <div class="d-flex justify-content-center gap-3">
                         <button type="button" class="btn btn-light border rounded-3 fw-bold px-4" @onclick="CloseArchiveModal">Cancel</button>
                         <button type="button" class="btn btn-danger rounded-3 fw-bold px-4 shadow-sm" @onclick="ConfirmArchive">
-                            <i class="bi bi-archive-fill me-1"></i> Yes, Retire
+                            <i class="bi bi-archive me-1"></i> Yes, Retire
                         </button>
                     </div>
                 </div>
@@ -599,10 +599,10 @@
 
             return new()
             {
-                new("PLANS DEFINED", plans.Count.ToString(), "", "bi-credit-card-2-front-fill", ""),
-                new("ACTIVE PLANS", activeCount.ToString(), "", "bi-layers-fill", ""),
+                new("PLANS DEFINED", plans.Count.ToString(), "", "bi-credit-card-2-front", ""),
+                new("ACTIVE PLANS", activeCount.ToString(), "", "bi-layers", ""),
                 new("AVERAGE PRICE", $"₱{avgPrice:N2}", "Active plans average", "bi-cash-stack", ""),
-                new("RECOMMENDED", plans.Count(p => p.Recommended && p.Status == "active").ToString(), "Highlighted to users", "bi-award-fill", "stat-icon-warn"),
+                new("RECOMMENDED", plans.Count(p => p.Recommended && p.Status == "active").ToString(), "Highlighted to users", "bi-award", "stat-icon-warn"),
             };
         }
     }

@@ -347,11 +347,11 @@
     }
 
 .pos {
-    color: #1B5E34;
+    color: #1B5E34 !important;
 }
 
 .neg {
-    color: #DC2626;
+    color: #DC2626 !important;
 }
 
 /* ---------- PILLS ---------- */

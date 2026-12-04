@@ -9,7 +9,7 @@
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
-        <h2 class="page-title">Business Dashboard</h2>
+        <h2 class="page-title"><i class="bi bi-briefcase text-success me-2"></i>Business Dashboard</h2>
         <p class="text-muted mb-0 page-sub">
             <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · @HeaderBranchSummary · @HeaderPlotsCount plots under management
         </p>
@@ -103,7 +103,7 @@ else
                         <div class="panel-title">Revenue trend</div>
                         <div class="panel-sub">@RevenueTrendSubtitle (@SelectedBranchLabel)</div>
                     </div>
-                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart-fill"></i></div>
+                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart"></i></div>
                 </div>
 
                 <svg viewBox="0 0 640 300" class="w-100" style="max-height:340px" role="img" aria-label="Revenue trend">
@@ -152,7 +152,7 @@ else
                             <div class="panel-title">Expense allocation</div>
                             <div class="panel-sub">Approved spending (@SelectedBranchLabel · @PeriodLabel)</div>
                         </div>
-                        <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
+                        <div class="stat-icon"><i class="bi bi-pie-chart"></i></div>
                     </div>
 
                     <div class="d-flex justify-content-center my-3 position-relative">
@@ -308,7 +308,7 @@ else
                                 <td class="text-nowrap @(s.Balance > 0 ? "neg fw-semibold" : "text-muted")">@Peso(s.Balance)</td>
                                 <td>
                                     <span class="pill @(s.Balance <= 0 ? "pill-forest" : "pill-earth")">
-                                        <i class="bi @(s.Balance <= 0 ? "bi-check-circle-fill" : "bi-hourglass-split") me-1"></i>@(s.Balance <= 0 ? "Paid" : "Partial")
+                                        <i class="bi @(s.Balance <= 0 ? "bi-check-circle" : "bi-hourglass-split") me-1"></i>
                                     </span>
                                 </td>
                             </tr>
@@ -469,16 +469,16 @@ else
     List<Stat> FinancialStats => new()
     {
         new($"GROSS INCOME ({PeriodLabel.ToUpperInvariant()})", Peso(periodGrossSales), "Before discounts & adjustments", "bi-wallet2", ""),
-        new($"NET PROFIT ({PeriodLabel.ToUpperInvariant()})", PesoSigned(periodNetProfit), "Net sales less expenses & prod. cost", "bi-calculator-fill", periodNetProfit < 0 ? "stat-icon-earth" : "stat-icon-leaf", periodNetProfit < 0 ? "neg" : "pos"),
+        new($"NET PROFIT ({PeriodLabel.ToUpperInvariant()})", PesoSigned(periodNetProfit), "Net sales less expenses & prod. cost", "bi-calculator", periodNetProfit < 0 ? "stat-icon-earth" : "stat-icon-leaf", periodNetProfit < 0 ? "neg" : "pos"),
         new($"SALES TAX ({PeriodLabel.ToUpperInvariant()})", Peso(periodTax), "12% VAT / recorded order tax", "bi-percent", "stat-icon-moss"),
-        new("SALABLE STOCK VALUE", Peso(salableStockValue), $"Prod. cost: {Peso(periodProductionCost)}", "bi-box-seam-fill", "stat-icon-leaf"),
+        new("SALABLE STOCK VALUE", Peso(salableStockValue), $"Prod. cost: {Peso(periodProductionCost)}", "bi-box-seam", "stat-icon-leaf"),
     };
 
     List<Stat> BottomStats => new()
     {
         new("BRANCHES", branches.Count.ToString(), SelectedBranchId.HasValue ? "Filtered branch" : "Active branches", "bi-shop", ""),
-        new("STAFF ACCOUNTS", staffAccounts.ToString(), $"{activeStaff} active", "bi-people-fill", "stat-icon-leaf"),
-        new("PLOT AREA (HA)", plotAreaHa.ToString("0.##", Inv), $"{headerPlotsCount} plots", "bi-map-fill", "stat-icon-earth"),
+        new("STAFF ACCOUNTS", staffAccounts.ToString(), $"{activeStaff} active", "bi-people", "stat-icon-leaf"),    
+        new("PLOT AREA (HA)", plotAreaHa.ToString("0.##", Inv), $"{headerPlotsCount} plots", "bi-map", "stat-icon-earth"),
     };
 
     protected override async Task OnInitializedAsync()
@@ -488,7 +488,7 @@ else
     }
 
     async Task OnBranchChanged(ChangeEventArgs e)
-    {
+    {   
         selectedBranchIdStr = e.Value?.ToString() ?? "all";
         selectedExpenseCategory = "";
         ApplyFilters();

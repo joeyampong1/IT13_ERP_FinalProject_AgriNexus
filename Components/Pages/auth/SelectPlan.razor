@@ -43,7 +43,7 @@
                 <div class="col-lg-8">
                     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                         <span class="badge @(isTrialUsed ? "bg-secondary" : "bg-dark") text-white px-3 py-1 rounded-pill small fw-bold">
-                            <i class="bi @(isTrialUsed ? "bi-lock-fill" : "bi-lightning-charge-fill text-warning") me-1"></i>
+                            <i class="bi @(isTrialUsed ? "bi-lock" : "bi-lightning-charge text-warning") me-1"></i>
                             @(isTrialUsed ? "TRIAL USED" : "FREE TRIAL")
                         </span>
                         @if (isTrialUsed)
@@ -72,11 +72,11 @@
                                 disabled="@isTrialUsed">
                             @if (isTrialUsed)
                             {
-                                <span><i class="bi bi-lock-fill me-2"></i>Free Trial Ended</span>
+                                <span><i class="bi bi-lock me-2"></i>Free Trial Ended</span>
                             }
                             else if (RegState.IsFreeTrial)
                             {
-                                <span><i class="bi bi-check-circle-fill me-2"></i>Trial Selected — Continue</span>
+                                <span><i class="bi bi-check-circle me-2"></i>Trial Selected — Continue</span>
                             }
                             else
                             {

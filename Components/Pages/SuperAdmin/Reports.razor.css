@@ -416,3 +416,11 @@ svg text {
         font-size: 1.5rem;
     }
 }
+
+.pos {
+    color: #1B5E34 !important;
+}
+
+.neg {
+    color: #DC2626 !important;
+}

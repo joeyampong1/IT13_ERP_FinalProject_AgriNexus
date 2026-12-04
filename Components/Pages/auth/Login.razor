@@ -98,7 +98,7 @@
                     @if (NavigationManager.Uri.Contains("registered=true"))
                     {
                         <div class="alert border-0 p-3 small rounded-3 mb-4 text-center" style="background-color: #ECFDF5; color: #065F46; border-left: 4px solid #10B981 !important;">
-                            <i class="bi bi-check-circle-fill me-2 fs-5 align-middle text-success"></i>
+                            <i class="bi bi-check-circle me-2 fs-5 align-middle text-success"></i>
                             <strong>Account Created Successfully!</strong><br />
                             You can now sign in to access your AgriNexus dashboard.
                         </div>
@@ -107,15 +107,15 @@
                     @if (!string.IsNullOrEmpty(errorMessage))
                     {
                         <div class="alert alert-danger border-0 p-3 small rounded-3 mb-3" style="background-color: #FEF2F2; color: #991B1B;">
-                            <i class="bi bi-exclamation-triangle-fill me-2"></i> @errorMessage
+                            <i class="bi bi-exclamation-triangle me-2"></i> @errorMessage
                         </div>
                     }
 
-                    <form>
+                    <form @onsubmit="LoginUser" @onsubmit:preventDefault="true">
                         <!-- Section: Account Details -->
                         <div class="d-flex align-items-center gap-2 mb-3 mt-2">
                             <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 28px; height: 28px; background-color: #E8F3EC; color: #1B5E34;">
-                                <i class="bi bi-shield-lock-fill small"></i>
+                                <i class="bi bi-shield-lock small"></i>
                             </div>
                             <h6 class="fw-bold mb-0 text-uppercase" style="color: #0A2B1D; font-size: 0.72rem; letter-spacing: 1px;">Account Credentials</h6>
                         </div>
@@ -124,7 +124,7 @@
                             <label class="form-label fw-bold small text-muted">Email Address</label>
                             <div class="input-group modern-input">
                                 <span class="input-group-text"><i class="bi bi-envelope"></i></span>
-                                <input type="email" class="form-control" placeholder="admin@agrinexus.com" @bind="email" />
+                                <input type="email" class="form-control" placeholder="admin@agrinexus.com" @bind="email" @bind:event="oninput" />
                             </div>
                         </div>
 
@@ -137,7 +137,7 @@
                                 <span class="input-group-text"><i class="bi bi-lock"></i></span>
 
                                 <!-- Password Input with Toggle Logic -->
-                                <input type="@(showPassword ? "text" : "password")" class="form-control" placeholder="••••••••" @bind="password" />
+                                <input type="@(showPassword ? "text" : "password")" class="form-control" placeholder="••••••••" @bind="password" @bind:event="oninput" />
 
                                 <span class="input-group-text password-toggle" @onclick="TogglePassword">
                                     <i class="bi @(showPassword ? "bi-eye-slash" : "bi-eye")"></i>
@@ -153,7 +153,7 @@
                         </div>
 
                         <!-- Sign In Button -->
-                        <button type="button" @onclick="LoginUser" disabled="@isProcessing" class="btn btn-agrinexus-primary btn-lg w-100 py-3 fw-bold rounded-3 shadow-sm mb-3">
+                        <button type="submit" disabled="@isProcessing" class="btn btn-agrinexus-primary btn-lg w-100 py-3 fw-bold rounded-3 shadow-sm mb-3">
                             @if (isProcessing)
                             {
                                 <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
@@ -232,6 +232,8 @@
 
     private async Task LoginUser()
     {
+        if (isProcessing) return;
+
         errorMessage = "";
 
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))

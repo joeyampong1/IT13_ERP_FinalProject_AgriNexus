@@ -279,10 +279,10 @@
 
     private string GetSyncIcon() => SyncState.CurrentState switch
     {
-        AgriNexus.Services.GlobalSyncState.Synced => "bi-cloud-check-fill",
+        AgriNexus.Services.GlobalSyncState.Synced => "bi-cloud-check",
         AgriNexus.Services.GlobalSyncState.Syncing => "bi-arrow-repeat",
         AgriNexus.Services.GlobalSyncState.Offline => "bi-wifi-off",
-        _ => "bi-cloud-check-fill"
+        _ => "bi-cloud-check"
     };
 
     private string GetSyncText() => SyncState.CurrentState switch

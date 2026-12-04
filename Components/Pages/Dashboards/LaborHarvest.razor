@@ -11,7 +11,7 @@
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
-        <h2 class="page-title">Labor &amp; Harvest Dashboard</h2>
+        <h2 class="page-title"><i class="bi bi-people text-success me-2"></i>Labor &amp; Harvest Dashboard</h2>
         <p class="text-muted mb-0 page-sub">
             <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · <strong>@branchName</strong> · worker records, assignments, attendance logs, labor cost, and harvest activity.
         </p>
@@ -38,7 +38,7 @@
 @if (!string.IsNullOrWhiteSpace(actionMessage))
 {
     <div class="alert alert-success border-0 rounded-3 py-2 px-3 small mb-3" style="background-color:#E8F3EC;color:#1B5E34;">
-        <i class="bi bi-check-circle-fill me-1"></i> @actionMessage
+        <i class="bi bi-check-circle me-1"></i> @actionMessage
     </div>
 }
 
@@ -81,7 +81,7 @@ else
                         <div class="panel-title">Labor cost — last 7 days</div>
                         <div class="panel-sub">@branchName · daily wage cost from work logs</div>
                     </div>
-                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart-fill"></i></div>
+                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart"></i></div>
                 </div>
 
                     <svg viewBox="0 0 640 300" class="labor-bar-svg w-100 mt-2" role="img" aria-label="Labor cost last 7 days">
@@ -130,7 +130,7 @@ else
                             <div class="panel-title">Workforce by skill</div>
                             <div class="panel-sub">Where your workers are strongest</div>
                         </div>
-                        <div class="stat-icon stat-icon-moss"><i class="bi bi-pie-chart-fill"></i></div>
+                        <div class="stat-icon stat-icon-moss"><i class="bi bi-pie-chart"></i></div>
                     </div>
 
                     <div class="d-flex justify-content-center my-3 position-relative">

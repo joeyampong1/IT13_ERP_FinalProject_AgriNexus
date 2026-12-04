@@ -9,7 +9,7 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
-        <h2 class="page-title">System-wide Audit Logs</h2>
+        <h2 class="page-title"><i class="bi bi-journal-text text-success me-2"></i>System-wide Audit Logs</h2>
         <p class="text-muted mb-0 page-sub">Every recorded platform activity — who acted, on which module, and when.</p>
     </div>
     <span class="badge rounded-pill px-3 py-2 fw-semibold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
@@ -78,7 +78,7 @@ else
                             <td>
                                 <div class="d-flex align-items-center gap-2">
                                     <div class="actor-avatar @(l.Actor == "System" ? "actor-system" : "")">
-                                        <i class="bi @(l.Actor == "System" ? "bi-cpu-fill" : "bi-person-fill")"></i>
+                                        <i class="bi @(l.Actor == "System" ? "bi-cpu" : "bi-person")"></i>
                                     </div>
                                     <div>
                                         <div class="fw-bold" style="color: #0A2B1D;">@l.Actor</div>
@@ -422,14 +422,14 @@ else
 
     static string ActionIcon(string a) => a switch
     {
-        "Create" => "bi-plus-circle-fill",
-        "Success" => "bi-check-circle-fill",
-        "Failed" => "bi-exclamation-triangle-fill",
+        "Create" => "bi-plus-circle",
+        "Success" => "bi-check-circle",
+        "Failed" => "bi-exclamation-triangle",
         "Renew" => "bi-arrow-repeat",
         "Update" => "bi-pencil-square",
-        "Suspend" or "Delete" => "bi-slash-circle-fill",
-        "Retire" => "bi-archive-fill",
-        "Sync" => "bi-cloud-arrow-up-fill",
+        "Suspend" or "Delete" => "bi-slash-circle",
+        "Retire" => "bi-archive",
+        "Sync" => "bi-cloud-arrow-up",
         "Login" => "bi-box-arrow-in-right",
         _ => "bi-dot"
     };

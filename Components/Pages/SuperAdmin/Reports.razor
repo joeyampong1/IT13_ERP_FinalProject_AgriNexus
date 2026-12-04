@@ -10,10 +10,11 @@
 @inject AgriNexusDbContext DbContext
 @inject IJSRuntime JS
 @inject NavigationManager Nav
+@inject AgriNexus.Services.AuthService Auth
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
     <div>
-        <h2 class="page-title">Reports &amp; Analytics</h2>
+        <h2 class="page-title"><i class="bi bi-bar-chart-line text-success me-2"></i>Reports &amp; Analytics</h2>
         <p class="text-muted mb-0 page-sub">Platform-wide overview of SaaS revenue, tenant growth, and system health.</p>
     </div>
 
@@ -93,7 +94,7 @@
                 <label class="form-label d-none d-md-block">&nbsp;</label>
                 <div class="d-flex gap-1">
                     <button type="button" class="btn-generate flex-fill" @onclick="GeneratePdfReportAsync" disabled="@isGenerating" title="Print / Save as PDF">
-                        <i class="bi bi-printer-fill"></i> @(isGenerating ? "…" : "PDF")
+                        <i class="bi bi-printer"></i> @(isGenerating ? "…" : "PDF")
                     </button>
                     <button type="button" class="btn-outline-lg px-2" @onclick="DownloadReportHtmlAsync" disabled="@isGenerating" title="Download Report">
                         <i class="bi bi-download"></i>
@@ -131,9 +132,9 @@ else
                         <div class="stat-icon @s.IconClass"><i class="bi @s.Icon"></i></div>
                     </div>
                     <div class="mt-3">
-                        <div class="card-value">@s.Value</div>
+                        <div class="card-value @(s.Value.TrimStart().StartsWith("-") || s.Value.TrimStart().StartsWith("−") ? "neg" : "")">@s.Value</div>
                         <div class="text-muted small mt-1">
-                            <span class="@(s.Trend.StartsWith("-") ? "text-earth" : "text-forest") fw-bold">
+                            <span class="@(s.Trend.StartsWith("-") || s.Trend.StartsWith("−") ? "neg" : "text-forest") fw-bold">
                                 <i class="bi @(s.Trend.StartsWith("-") ? "bi-arrow-down-right" : "bi-arrow-up-right")"></i> @s.Trend
                             </span> @s.Note
                         </div>
@@ -159,7 +160,7 @@ else
         </div>
         <div class="col-6 col-md-3">
             <div class="card-box py-2 px-3 d-flex justify-content-between align-items-center" style="border-radius: 12px;">
-                <span class="text-muted small fw-bold"><i class="bi bi-person-plus-fill text-success me-1"></i>New Signups</span>
+               <span class="text-muted small fw-bold"><i class="bi bi-person-plus text-success me-1"></i>New Signups</span>
                 <span class="fw-bold text-forest">@newSignupsCount</span>
             </div>
         </div>
@@ -228,7 +229,7 @@ else
                         <div class="panel-title">Revenue by Subscription Plan</div>
                         <div class="panel-sub">Distribution of MRR · @PeriodLabel</div>
                     </div>
-                    <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
+                    <div class="stat-icon"><i class="bi bi-pie-chart"></i></div>
                 </div>
                 <div class="d-flex justify-content-center my-3 position-relative">
                     <svg viewBox="0 0 200 200" width="175" height="175">
@@ -277,13 +278,13 @@ else
                         <div class="panel-title mb-1">System Health &amp; Sync Status</div>
                         <div class="panel-sub mb-0">Tenant data synchronization overview</div>
                     </div>
-                    <div class="stat-icon"><i class="bi bi-hdd-network-fill"></i></div>
+                    <div class="stat-icon"><i class="bi bi-hdd-network"></i></div>
                 </div>
 
                 <div class="d-flex flex-column gap-4 mt-4">
                     <div>
                         <div class="d-flex justify-content-between small fw-bold mb-1">
-                            <span class="text-forest"><i class="bi bi-check-circle-fill me-1"></i>Synced Tenants</span>
+                            <span class="text-forest"><i class="bi bi-check-circle me-1"></i>Synced Tenants</span>
                             <span style="color: #0A2B1D;">@syncedTenantsCount of @totalTenantsTracked (@syncedPct.ToString("0.0", Inv)%)</span>
                         </div>
                         <div class="progress" style="height: 10px;">
@@ -399,7 +400,7 @@ else
                                 <i class="bi bi-shop text-success me-1"></i>@t.Branches
                             </td>
                             <td class="fw-bold" style="color: #0A2B1D;">@Peso(t.SalesAmount)</td>
-                            <td class="@(t.Growth < 0 ? "text-earth" : "text-forest") fw-bold px-4">
+                            <td class="@(t.Growth < 0 ? "neg" : "text-forest") fw-bold px-4">
                                 <i class="bi @(t.Growth < 0 ? "bi-arrow-down-right" : "bi-graph-up-arrow") me-1"></i>@(t.Growth >= 0 ? "+" : "")@t.Growth.ToString("0.0", Inv)%
                             </td>
                         </tr>
@@ -420,7 +421,7 @@ else
 @if (!string.IsNullOrEmpty(toast))
 {
     <div class="toast-note">
-        <i class="bi bi-check-circle-fill"></i> @toast
+        <i class="bi bi-check-circle"></i> @toast
     </div>
 }
 
@@ -445,6 +446,9 @@ else
     DateTime endDate = DateTime.Today;
     string toast = "";
     string genError = "";
+    string GeneratedByName = "Super Admin";
+    string GeneratedByRole = "SuperAdmin";
+    string PlatformBusinessName = "AgriNexus";
     bool isGenerating = false;
     bool showMetricsDropdown;
 
@@ -584,9 +588,9 @@ else
     List<Stat> MainStats => new()
     {
         new("MONTHLY RECURRING REVENUE", Peso(mrrAmount), mrrGrowthLabel, $"vs {PeriodLabel.ToLowerInvariant()}", "bi-cash-stack", ""),
-        new("ACTIVE SUBSCRIPTIONS", activeSubscriptionsCount.ToString("N0", Inv), $"+{newSignupsCount}", "new signups", "bi-buildings-fill", ""),
+        new("ACTIVE SUBSCRIPTIONS", activeSubscriptionsCount.ToString("N0", Inv), $"+{newSignupsCount}", "new signups", "bi-buildings", ""),
         new("TOTAL TRANSACTIONS", totalTransactionsCount.ToString("N0", Inv), "actual", $"in {PeriodLabel.ToLowerInvariant()}", "bi-receipt-cutoff", ""),
-        new("SYNC HEALTH", syncHealthPct.ToString("0.0", Inv) + "%", "live", $"{syncedTenantsCount}/{Math.Max(totalTenantsTracked, 1)} synced", "bi-cloud-check-fill", "stat-icon-leaf")
+        new("SYNC HEALTH", syncHealthPct.ToString("0.0", Inv) + "%", "live", $"{syncedTenantsCount}/{Math.Max(totalTenantsTracked, 1)} synced", "bi-cloud-check", "stat-icon-leaf")
     };
 
     protected override async Task OnInitializedAsync()
@@ -594,6 +598,7 @@ else
         try
         {
             await LoadBaseDataAsync();
+            await ResolveUserAndPlatformAsync(); 
             RecalculateAnalytics();
         }
         finally
@@ -654,6 +659,54 @@ else
         if (subSetProp?.GetValue(DbContext) is IQueryable subQuery)
         {
             allSubRecords = await subQuery.Cast<object>().ToListAsync();
+        }
+    }
+
+    async Task ResolveUserAndPlatformAsync()
+    {
+        var firstBiz = await DbContext.Businesses
+            .AsNoTracking()
+            .Where(b => !b.IsArchived)
+            .FirstOrDefaultAsync();
+        if (firstBiz != null && !string.IsNullOrWhiteSpace(firstBiz.BusinessName))
+            PlatformBusinessName = firstBiz.BusinessName.Trim();
+
+        User? currentUser = null;
+        if (Auth.CurrentUserId > 0)
+        {
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.UserId == Auth.CurrentUserId);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserEmail))
+        {
+            var cleanEmail = Auth.CurrentUserEmail.Trim().ToLower();
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+        {
+            currentUser = await DbContext.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => (u.FName + " " + u.LName) == Auth.CurrentUserName
+                                       || u.FName == Auth.CurrentUserName);
+        }
+
+        if (currentUser != null)
+        {
+            var fullName = $"{currentUser.FName} {currentUser.LName}".Trim();
+            if (!string.IsNullOrWhiteSpace(fullName))
+                GeneratedByName = fullName;
+            else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+                GeneratedByName = Auth.CurrentUserName.Trim();
+
+            if (!string.IsNullOrWhiteSpace(currentUser.Role))
+                GeneratedByRole = currentUser.Role.Trim();
+        }
+        else if (!string.IsNullOrWhiteSpace(Auth.CurrentUserName))
+        {
+            GeneratedByName = Auth.CurrentUserName.Trim();
         }
     }
 
@@ -1134,6 +1187,9 @@ else
         var sb = new StringBuilder();
         var logoSrc = GetLogoDataUri();
         var metricsText = System.Net.WebUtility.HtmlEncode(SelectedMetricsSummary);
+        var safeBiz = System.Net.WebUtility.HtmlEncode(PlatformBusinessName);
+        var safeUser = System.Net.WebUtility.HtmlEncode(GeneratedByName);
+        var safeRole = System.Net.WebUtility.HtmlEncode(GeneratedByRole);
 
         var brandLockupHtml = $@"
             <div style=""display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px;margin-bottom:10px;"">
@@ -1170,13 +1226,16 @@ else
 </style>
 </head>
 <body>
-  <div class=""header"">
-    {brandLockupHtml}
-    <div class=""meta-row"">
-      <div class=""sub"">Metrics: <strong>{metricsText}</strong> · Range: <strong>{startDate:MMM d, yyyy}</strong> – <strong>{endDate:MMM d, yyyy}</strong></div>
-      <div class=""badge"">Platform Report · A4 PDF</div>
-    </div>
-  </div>
+    <div class=""header"">
+        {brandLockupHtml}
+        <div class=""meta-row"">
+          <div class=""sub"">
+            Business: <strong>{safeBiz}</strong> · Metrics: <strong>{metricsText}</strong> · Range: <strong>{startDate:MMM d, yyyy}</strong> – <strong>{endDate:MMM d, yyyy}</strong><br />
+            Generated by: <strong>{safeUser}</strong> · Role: <strong>{safeRole}</strong>
+          </div>
+          <div class=""badge"">Platform Report · A4 PDF</div>
+        </div>
+      </div>
 
   <div class=""kpi-grid"">
     <div class=""kpi""><div class=""kpi-lbl"">Monthly Recurring Revenue</div><div class=""kpi-val"">{Peso(mrrAmount)}</div></div>
@@ -1219,10 +1278,10 @@ else
         }
 
         sb.Append($@"
-  <div class=""footer"">
-    <span>AgriNexus Platform Report · Generated {DateTime.Now:MMM d, yyyy h:mm tt}</span>
-    <span>Save as PDF in print dialog (Paper size: A4)</span>
-  </div>
+    <div class=""footer"">
+        <span>{safeBiz} ({safeRole}) · Prepared by {safeUser} · {DateTime.Now:MMM d, yyyy h:mm tt}</span>
+        <span>Save as PDF in print dialog (Paper size: A4)</span>
+      </div>
 </body>
 </html>");
 

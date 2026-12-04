@@ -11,7 +11,7 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
-        <h2 class="page-title">Branch Management</h2>
+        <h2 class="page-title"><i class="bi bi-shop text-success me-2"></i>Branch Management</h2>
         <p class="text-muted mb-0 page-sub">
             <i class="bi bi-building text-success me-1"></i><strong>@businessName</strong> · each branch operates its own plots, staff, inventory and cash drawer.
         </p>
@@ -571,6 +571,7 @@
     string currentPlanName = "Starter";
     int maxBranchLimit = int.MaxValue;
     int unassignedStaffCount = 0;
+     int CurrentBranchCount => branches.Count(b => string.Equals(b.Status, "active", StringComparison.OrdinalIgnoreCase));
 
     string searchText = "";
     string contactError = "";
@@ -598,8 +599,6 @@
     private int pageSize = 5;
     private double menuTop;
     private double menuLeft;
-
-    int CurrentBranchCount => branches.Count(b => string.Equals(b.Status, "active", StringComparison.OrdinalIgnoreCase));
 
     protected override async Task OnInitializedAsync()
     {
@@ -642,17 +641,12 @@
             .OrderByDescending(s => s.SubscriptionId)
             .FirstOrDefaultAsync();
 
-        var planLabel = activeSub?.SubscriptionPlan?.Name ?? currentPlanName;
-        var normalized = (planLabel ?? "").ToLower();
-
-        if (normalized.Contains("enterprise") || normalized.Contains("unlimited"))
-            maxBranchLimit = int.MaxValue;
-        else if (normalized.Contains("growth") || normalized.Contains("pro") || normalized.Contains("professional"))
-            maxBranchLimit = 5;
-        else if (normalized.Contains("trial"))
-            maxBranchLimit = 1;
-        else
-            maxBranchLimit = 2; // Starter default
+        var plan = activeSub?.SubscriptionPlan;
+        if (plan != null)
+        {
+            currentPlanName = plan.Name;
+            maxBranchLimit = plan.BranchLimit > 0 ? plan.BranchLimit : int.MaxValue;
+        }
     }
 
     private async Task LoadBranchesAsync()
@@ -675,15 +669,29 @@
             .OrderBy(u => u.FName)
             .ToListAsync();
 
-        // Count staff per branch from Users table
-        var branchStaffCounts = await DbContext.Users
-            .Where(u => u.BusinessId == currentBusinessId && u.BranchId != null && u.Status == "Active")
+        // Group active BranchManagers by BranchId for dynamic display fallback
+        var branchManagersDict = availableManagers
+            .Where(u => u.BranchId != null)
             .GroupBy(u => u.BranchId!.Value)
-            .Select(g => new { BranchId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.BranchId, x => x.Count);
+            .ToDictionary(
+                g => g.Key,
+                g => string.Join(", ", g.Select(u => $"{u.FName} {u.MName} {u.LName}".Replace("  ", " ").Trim()))
+            );
 
-        unassignedStaffCount = await DbContext.Users
-            .CountAsync(u => u.BusinessId == currentBusinessId && u.BranchId == null && u.Status == "Active");
+        // Count active non-admin staff per branch from Users table
+        var activeStaffUsers = await DbContext.Users
+            .Where(u => u.BusinessId == currentBusinessId
+                     && u.Status == "Active"
+                     && u.Role != "TenantAdmin"
+                     && u.Role != "SuperAdmin")
+            .ToListAsync();
+
+        var branchStaffCounts = activeStaffUsers
+            .Where(u => u.BranchId != null)
+            .GroupBy(u => u.BranchId!.Value)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        unassignedStaffCount = activeStaffUsers.Count(u => u.BranchId == null);
 
         branches = dbBranches.Select(b => new BranchRec
         {
@@ -691,7 +699,9 @@
             BusinessId = b.BusinessId,
             Name = b.BranchName,
             Code = b.BranchCode,
-            Manager = b.ManagerName,
+            Manager = !string.IsNullOrWhiteSpace(b.ManagerName)
+                ? b.ManagerName
+                : (branchManagersDict.TryGetValue(b.BranchId, out var mgrName) ? mgrName : ""),
             Contact = b.ContactNumber,
             Address = b.Address,
             Opened = b.DateOpened,
@@ -742,8 +752,8 @@
             return new()
             {
                 new("TOTAL BRANCHES", branches.Count.ToString(), limitNote, "bi-shop", ""),
-                new("PLOTS ACROSS BRANCHES", plots.ToString(), ha.ToString("0.##", Inv) + " hectares total", "bi-map-fill", "stat-icon-leaf"),
-                new("STAFF ASSIGNED", staff.ToString(), unassignedStaffCount + " tenant-wide admin", "bi-people-fill", "stat-icon-earth"),
+                new("PLOTS ACROSS BRANCHES", plots.ToString(), ha.ToString("0.##", Inv) + " hectares total", "bi-map", "stat-icon-leaf"),
+                new("STAFF ASSIGNED", staff.ToString(), unassignedStaffCount + " business-wide staff", "bi-people", "stat-icon-earth"),
             };
         }
     }
@@ -913,7 +923,8 @@
             }
         }
 
-        if (editingId == null && CurrentBranchCount >= maxBranchLimit)
+        // Prevent adding a new active branch if the plan limit is already reached
+        if (editingId == null && form.Status.Equals("active", StringComparison.OrdinalIgnoreCase) && CurrentBranchCount >= maxBranchLimit)
         {
             await ShowToast($"Branch limit reached ({maxBranchLimit}) for your {currentPlanName} plan.", isWarning: true);
             return;
@@ -946,6 +957,16 @@
                 var existing = await DbContext.Branches.FindAsync(editingId.Value);
                 if (existing != null)
                 {
+                    // Prevent switching an inactive branch to active if the plan limit is already reached
+                    bool isReactivating = !string.Equals(existing.Status, "active", StringComparison.OrdinalIgnoreCase)
+                                       && string.Equals(form.Status, "active", StringComparison.OrdinalIgnoreCase);
+
+                    if (isReactivating && CurrentBranchCount >= maxBranchLimit)
+                    {
+                        await ShowToast($"Branch limit reached ({maxBranchLimit}) for your {currentPlanName} plan.", isWarning: true);
+                        return;
+                    }
+
                     existing.BranchName = form.Name.Trim();
                     existing.BranchCode = form.Code.Trim().ToUpper();
                     existing.ManagerName = form.Manager.Trim();
@@ -1011,6 +1032,13 @@
     async Task ActivateBranchAsync(BranchRec b)
     {
         openMenuId = null;
+
+        if (CurrentBranchCount >= maxBranchLimit)
+        {
+            await ShowToast($"Branch limit reached ({maxBranchLimit}) for your {currentPlanName} plan. Upgrade plan to reactivate more branches.", isWarning: true);
+            return;
+        }
+
         var existing = await DbContext.Branches.FindAsync(b.Id);
         if (existing != null)
         {

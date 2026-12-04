@@ -9,7 +9,7 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
-        <h2 class="page-title">Subscription Monitoring &amp; Renewal</h2>
+        <h2 class="page-title"><i class="bi bi-arrow-repeat text-success me-2"></i>Subscription Monitoring &amp; Renewal</h2>
         <p class="text-muted mb-0 page-sub">Track each tenant’s plan, renewal date, payment status, and recurring revenue.</p>
     </div>
     <span class="badge rounded-pill px-3 py-2 fw-semibold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
@@ -59,7 +59,7 @@ else
                         <div class="panel-title">Recurring revenue by plan</div>
                         <div class="panel-sub">Monthly value</div>
                     </div>
-                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart-fill"></i></div>
+                    <div class="stat-icon stat-icon-leaf"><i class="bi bi-bar-chart"></i></div>
                 </div>
 
                 <svg viewBox="0 0 640 300" class="w-100" style="max-height:320px" role="img" aria-label="Recurring revenue by plan">
@@ -107,7 +107,7 @@ else
                         <div class="panel-title">Subscription status</div>
                         <div class="panel-sub">Tenant billing health</div>
                     </div>
-                    <div class="stat-icon"><i class="bi bi-pie-chart-fill"></i></div>
+                    <div class="stat-icon"><i class="bi bi-pie-chart"></i></div>
                 </div>
 
                 <div class="d-flex justify-content-center my-3">
@@ -189,7 +189,7 @@ else
                             </td>
                             <td>
                                 <span class="pill @PaymentClass(s.Payment)">
-                                    <i class="bi @(s.Payment == "Paid" ? "bi-check-circle-fill" : s.Payment == "Pending" ? "bi-hourglass-split" : "bi-exclamation-circle-fill") me-1"></i>@s.Payment
+                                    <i class="bi @(s.Payment == "Paid" ? "bi-check-circle" : s.Payment == "Pending" ? "bi-hourglass-split" : "bi-exclamation-circle") me-1"></i>@s.Payment
                                 </span>
                             </td>
                             <td>
@@ -230,7 +230,7 @@ else
 
 @if (!string.IsNullOrEmpty(toast))
 {
-    <div class="toast-note"><i class="bi bi-check-circle-fill"></i> @toast</div>
+    <div class="toast-note"><i class="bi bi-check-circle"></i> @toast</div>
 }
 
 @code {
@@ -433,10 +433,10 @@ else
 
             return new()
             {
-                new("ACTIVE SUBSCRIPTIONS", active.ToString("N0", Inv), $"{subs.Count} records", "bi-credit-card-2-front-fill", ""),
+                new("ACTIVE SUBSCRIPTIONS", active.ToString("N0", Inv), $"{subs.Count} records", "bi-credit-card-2-front", ""),
                 new("MONTHLY RECURRING REVENUE", $"₱{mrr:N2}", "", "bi-cash-stack", ""),
-                new("RENEWING WITHIN 30 DAYS", renewing.ToString("N0", Inv), "", "bi-calendar-check-fill", "stat-icon-warn"),
-                new("OVERDUE PAYMENTS", overdue.Count.ToString("N0", Inv), $"₱{overdue.Sum(o => o.Amount):N2}", "bi-exclamation-triangle-fill", "stat-icon-danger"),
+                new("RENEWING WITHIN 30 DAYS", renewing.ToString("N0", Inv), "", "bi-calendar-check", "stat-icon-warn"),
+                new("OVERDUE PAYMENTS", overdue.Count.ToString("N0", Inv), $"₱{overdue.Sum(o => o.Amount):N2}", "bi-exclamation-triangle", "stat-icon-danger"),
             };
         }
     }

@@ -1,5 +1,6 @@
 ﻿@page "/new-sale"
 @layout MainLayout
+@implements IDisposable
 @using System.Globalization
 @using System.Reflection
 @using Microsoft.EntityFrameworkCore
@@ -11,9 +12,10 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
     <div>
-        <h2 class="page-title">New Sale</h2>
+        <h2 class="page-title"><i class="bi bi-cart-plus text-success me-2"></i>New Sale</h2>
         <p class="text-muted mb-0 page-sub">
             <i class="bi bi-building text-success me-1"></i><strong>@ActiveBranch</strong> · pick produce cards, record sales, collect full or partial payment, and issue a receipt.
+            <span class="ms-2 small text-muted">· Shortcuts: <strong>F2</strong> Search, <strong>F4</strong> Pay in full, <strong>F9</strong> Complete, <strong>Esc</strong> Close receipt</span>
         </p>
     </div>
     <span class="badge rounded-pill px-3 py-2 fw-semibold" style="background-color: #E8F3EC; color: #1B5E34; border: 1px solid #C6DFCE;">
@@ -78,9 +80,12 @@
 
                 <div class="search-box" style="width: 240px;">
                     <i class="bi bi-search"></i>
-                    <input type="text" placeholder="Search item or SKU..."
+                    <input id="posSearchInput"
+                           type="text"
+                           placeholder="Search item or SKU... (F2)"
                            @bind="produceSearch"
-                           @bind:event="oninput" />
+                           @bind:event="oninput"
+                           @onkeydown="OnSearchKeyDown" />
                 </div>
             </div>
 
@@ -356,8 +361,8 @@
                            @bind="paidInput" @bind:event="oninput" />
                 </div>
             </div>
-            <button type="button" class="link-btn" @onclick="PayInFull">
-                <i class="bi bi-check2-all me-1"></i>Pay in full
+            <button type="button" class="link-btn" @onclick="PayInFull" title="Shortcut: F4">
+                <i class="bi bi-check2-all me-1"></i>Pay in full <span class="text-muted small">(F4)</span>
             </button>
 
             <hr class="my-3" />
@@ -389,7 +394,7 @@
             }
 
             <div class="d-flex gap-2 mt-3">
-                <button type="button" class="btn-complete w-100" @onclick="CompleteAsync" disabled="@isSaving">
+                <button type="button" class="btn-complete w-100" @onclick="CompleteAsync" disabled="@isSaving" title="Shortcut: F9 or Ctrl+Enter">
                     @if (isSaving)
                     {
                         <span class="spinner-border spinner-border-sm me-1"></span>
@@ -398,7 +403,7 @@
                     else
                     {
                         <i class="bi bi-check2-circle me-1"></i>
-                        <span>Complete sale</span>
+                        <span>Complete sale <small class="opacity-75">(F9)</small></span>
                     }
                 </button>
             </div>
@@ -567,7 +572,7 @@
                     <i class="bi bi-printer"></i>Print again
                 </button>
                 <button type="button" class="btn-receipt-done" @onclick="CloseReceipt">
-                    <i class="bi bi-check2"></i>Done
+                    <i class="bi bi-check2"></i>Done <span class="small opacity-75">(Esc)</span>
                 </button>
             </div>
         </div>
@@ -689,6 +694,8 @@
     int saleSeq = 1;
     SaleRec? receipt;
 
+    private object? dotNetRef;
+
     readonly List<ProduceCardItem> catalog = new();
     readonly List<CustomerRec> customers = new();
     readonly List<SaleLine> lines = new();
@@ -743,6 +750,61 @@
         {
             await ShowToast("Error loading POS data: " + ex.Message);
         }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            dotNetRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("agriPosShortcuts.register", dotNetRef);
+        }
+    }
+
+    [JSInvokable]
+    public async Task HandleShortcutAsync(string key)
+    {
+        if (isSaving) return;
+
+        switch (key)
+        {
+            case "F2":
+                if (receipt == null && !showSuccessModal)
+                {
+                    await JS.InvokeVoidAsync("agriPosShortcuts.focusSearch", "posSearchInput");
+                }
+                break;
+
+            case "F4":
+                if (receipt == null && !showSuccessModal)
+                {
+                    PayInFull();
+                    await InvokeAsync(StateHasChanged);
+                }
+                break;
+
+            case "F9":
+            case "CtrlEnter":
+                if (receipt == null && !showSuccessModal)
+                {
+                    await CompleteAsync();
+                }
+                break;
+
+            case "Escape":
+                if (receipt != null)
+                {
+                    CloseReceipt();
+                    await InvokeAsync(StateHasChanged);
+                }
+                break;
+        }
+    }
+
+    public void Dispose()
+    {
+        _ = JS.InvokeVoidAsync("agriPosShortcuts.dispose");
+        (dotNetRef as IDisposable)?.Dispose();
     }
 
     private async Task LoadDataAsync()
@@ -875,6 +937,19 @@
 
         // Fallback for any unrecognized category
         return true;
+    }
+
+    private void OnSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" || e.Code == "NumpadEnter")
+        {
+            var firstItem = AvailableCatalog.FirstOrDefault(p => p.AvailableQty > 0);
+            if (firstItem != null)
+            {
+                AddProduceCard(firstItem);
+                produceSearch = "";
+            }
+        }
     }
 
     private async Task LoadCustomersAsync()
